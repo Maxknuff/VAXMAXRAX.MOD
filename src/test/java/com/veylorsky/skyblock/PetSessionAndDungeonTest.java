@@ -47,15 +47,30 @@ class PetSessionAndDungeonTest {
 		assertTrue(sm.checkInactivityTimeout(t0 + 20_000L + SessionManager.XP_INACTIVITY_TIMEOUT_MS));
 		assertFalse(sm.isActive());
 		assertTrue(sm.wasEndedByInactivity());
+		assertFalse(skills.getLastXpEventSummary().isBlank());
 	}
 
 	@Test
-	void parsesOwnPetsAndRejectsCombatMobs() {
+	void parsesOwnPetsRarityTypesAndRejectsCombatMobs() {
 		PetTracker.PetInfo p1 = PetTracker.parsePetText("§6[Lv. 9] §eMaxknuff's Skelett", "Maxknuff", "Entity");
 		assertNotNull(p1);
 		assertEquals("Skelett", p1.name());
 		assertEquals(9, p1.level());
 		assertEquals("Skelett – Level 9", p1.formatDisplay());
+
+		PetTracker.PetInfo golem = PetTracker.parsePetText("§6[Legendär] [Lv. 9] Maxknuff's Iron Golem", "Maxknuff", "Entity");
+		assertNotNull(golem);
+		assertEquals("Iron Golem", golem.type());
+		assertEquals("Iron Golem", golem.name());
+		assertEquals(9, golem.level());
+		assertEquals("Legendär", golem.rarity());
+		assertEquals("Iron Golem – Level 9", golem.formatDisplay());
+		assertEquals("Iron Golem – Level 9 (Legendär)", golem.formatDetailedDisplay());
+
+		PetTracker.PetInfo dragon = PetTracker.parsePetText("§5[Lv. 42] Enderdrache", "Maxknuff", "Chat", "Episch");
+		assertNotNull(dragon);
+		assertTrue(dragon.isEnderdragon());
+		assertEquals("Episch", dragon.rarity());
 
 		// Normaler Kampf-Mob mit HP-Balken darf NICHT als Pet akzeptiert werden
 		assertNull(PetTracker.parsePetText("§c[Lv. 12] Skelett §a120/120 ❤", "Maxknuff", "Entity"));

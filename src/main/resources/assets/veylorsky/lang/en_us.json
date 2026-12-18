@@ -1,8 +1,11 @@
 {
   "key.category.veylorsky.general": "Veylor Skyblock Mod",
-  "key.veylorsky.open_config": "Open Settings & Dashboard",
+  "key.veylorsky.open_config": "Open Main Menu",
+  "key.veylorsky.toggle_hud": "Toggle HUD Overlay",
   "key.veylorsky.open_hud_editor": "Open HUD Editor",
   "key.veylorsky.open_quick_menu": "Open Quick Menu",
-  "key.veylorsky.lock_item": "Lock / Protect Item Slot",
-  "key.veylorsky.toggle_hud": "Toggle HUD Overlay"
+  "key.veylorsky.lock_item": "Lock / Protect Item",
+  "key.veylorsky.mouse_lock": "Toggle Mouse Lock",
+  "key.veylorsky.start_session": "Start Session",
+  "key.veylorsky.stop_session": "End Session"
 }

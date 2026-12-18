@@ -2,30 +2,61 @@ package com.veylorsky.skyblock;
 
 import com.veylorsky.util.GermanNumberParser;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Verwaltet das aktuell aktive, verifizierte Pet des Spielers.
- * Kombiniert nur eindeutige Signale (Chat-Beschwörung, /pets-Menü, eigene Besitzer-Entities/Hologramme).
- * Verwechselt niemals reguläre Mobs (mit HP-Balken) oder fremde Spieler-Pets.
+ * Verwaltet das aktuell aktive, verifizierte Pet des Spielers inklusive Typ, Name, Level,
+ * Seltenheit und Ausrüststatus. Lehnt Kampf-Mobs (HP-Balken), NPCs und fremde Pets konsequent ab.
  */
 public final class PetTracker {
 	public record PetInfo(
+		String type,
 		String name,
 		Integer level,
+		String rarity,
+		boolean equipped,
 		String source,
 		long lastVerifiedMs
 	) {
+		public PetInfo(String name, Integer level, String source, long lastVerifiedMs) {
+			this(name, name, level, "", true, source, lastVerifiedMs);
+		}
+
+		public String effectiveDisplayName() {
+			if (name != null && !name.isBlank()) {
+				return name;
+			}
+			return type == null ? "" : type;
+		}
+
 		public String formatDisplay() {
-			if (name == null || name.isBlank()) {
+			String disp = effectiveDisplayName();
+			if (disp.isBlank()) {
 				return "";
 			}
 			if (level != null && level > 0) {
-				return name + " – Level " + level;
+				return disp + " – Level " + level;
 			}
-			return name;
+			return disp;
+		}
+
+		public String formatDetailedDisplay() {
+			String base = formatDisplay();
+			if (base.isBlank()) {
+				return "";
+			}
+			if (rarity != null && !rarity.isBlank()) {
+				return base + " (" + rarity + ")";
+			}
+			return base;
+		}
+
+		public boolean isEnderdragon() {
+			String check = ((type == null ? "" : type) + " " + (name == null ? "" : name)).toLowerCase(Locale.ROOT);
+			return check.contains("enderdrache") || check.contains("ender dragon") || check.contains("enderdragon");
 		}
 	}
 
@@ -46,6 +77,14 @@ public final class PetTracker {
 		Pattern.CASE_INSENSITIVE
 	);
 
+	private static final List<String> KNOWN_PET_TYPES = List.of(
+		"Iron Golem", "Eisengolem", "Enderdrache", "Ender Dragon", "Skelett", "Wither-Skelett",
+		"Tiger", "Wolf", "Biene", "Schaf", "Kuh", "Schwein", "Ozelot", "Katze", "Fuchs",
+		"Phönix", "Phoenix", "Delfin", "Oktopus", "Magma-Würfel", "Schleim", "Blaze",
+		"Enderman", "Creeper", "Spinne", "Silberfisch", "Fledermaus", "Eule", "Papagei",
+		"Pferd", "Schildkröte", "Axolotl", "Allay", "Rabe", "Bär", "Eisbär", "Wächter"
+	);
+
 	private static final PetTracker INSTANCE = new PetTracker();
 
 	private PetInfo activePet = null;
@@ -55,16 +94,49 @@ public final class PetTracker {
 	}
 
 	public synchronized void updatePet(String name, Integer level, String source) {
+		updatePet(null, name, level, "", true, source);
+	}
+
+	public synchronized void updatePet(
+		String type,
+		String name,
+		Integer level,
+		String rarity,
+		boolean equipped,
+		String source
+	) {
 		String cleanName = sanitizePetName(name);
+		String cleanType = sanitizePetName(type);
+		if (cleanType.isBlank()) {
+			cleanType = detectKnownType(cleanName);
+		}
+		if (cleanName.isBlank()) {
+			cleanName = cleanType;
+		}
 		if (cleanName.isBlank()) {
 			return;
 		}
+
 		Integer resolvedLevel = level != null && level > 0 ? level : null;
-		// Falls nur Update aus gleicher/niedriger Quelle ohne Level vorliegt, vorhandenes Level für dasselbe Pet behalten
-		if (resolvedLevel == null && activePet != null && activePet.name().equalsIgnoreCase(cleanName)) {
-			resolvedLevel = activePet.level();
+		String resolvedRarity = rarity == null ? "" : rarity.trim();
+		if (activePet != null && activePet.effectiveDisplayName().equalsIgnoreCase(cleanName)) {
+			if (resolvedLevel == null) {
+				resolvedLevel = activePet.level();
+			}
+			if (resolvedRarity.isBlank()) {
+				resolvedRarity = activePet.rarity();
+			}
 		}
-		this.activePet = new PetInfo(cleanName, resolvedLevel, source == null ? "Unbekannt" : source, System.currentTimeMillis());
+
+		this.activePet = new PetInfo(
+			cleanType.isBlank() ? cleanName : cleanType,
+			cleanName,
+			resolvedLevel,
+			resolvedRarity,
+			equipped,
+			source == null ? "Unbekannt" : source,
+			System.currentTimeMillis()
+		);
 	}
 
 	public synchronized void updateLevelForCurrentPet(String petNameHint, int newLevel, String source) {
@@ -72,9 +144,17 @@ public final class PetTracker {
 			return;
 		}
 		if (petNameHint != null && !petNameHint.isBlank()) {
-			updatePet(petNameHint, newLevel, source);
+			updatePet(null, petNameHint, newLevel, "", true, source);
 		} else if (activePet != null) {
-			this.activePet = new PetInfo(activePet.name(), newLevel, source == null ? activePet.source() : source, System.currentTimeMillis());
+			this.activePet = new PetInfo(
+				activePet.type(),
+				activePet.name(),
+				newLevel,
+				activePet.rarity(),
+				activePet.equipped(),
+				source == null ? activePet.source() : source,
+				System.currentTimeMillis()
+			);
 		}
 	}
 
@@ -87,14 +167,22 @@ public final class PetTracker {
 	}
 
 	public synchronized boolean hasVerifiedPet() {
-		return activePet != null && activePet.name() != null && !activePet.name().isBlank();
+		return activePet != null && activePet.equipped() && !activePet.effectiveDisplayName().isBlank();
+	}
+
+	public synchronized boolean isEnderdragonEquipped() {
+		return hasVerifiedPet() && activePet.isEnderdragon();
+	}
+
+	public static PetInfo parsePetText(String rawText, String playerName, String source) {
+		return parsePetText(rawText, playerName, source, null);
 	}
 
 	/**
-	 * Parst einen Pet-Anzeigenamen inklusive Level aus Entity-Namen, Hologrammen oder /pets-Menüzeilen.
-	 * Lehnt Kampf-Mobs mit HP-Werten konsequent ab.
+	 * Parst einen Pet-Anzeigenamen inklusive Level, Typ und optionaler Seltenheit.
+	 * Lehnt Kampf-Mobs mit HP-Werten und allgemeine Server-/NPC-Texte konsequent ab.
 	 */
-	public static PetInfo parsePetText(String rawText, String playerName, String source) {
+	public static PetInfo parsePetText(String rawText, String playerName, String source, String rarityHint) {
 		if (rawText == null || rawText.isBlank()) {
 			return null;
 		}
@@ -103,7 +191,18 @@ public final class PetTracker {
 			return null;
 		}
 		String norm = GermanNumberParser.normalizeStyledUnicode(clean);
-		// Besitzer-Präfix/-Suffix entfernen (z. B. "Maxknuff's Skelett" oder "[Maxknuff] Skelett")
+		String lowerCheck = norm.toLowerCase(Locale.ROOT);
+		if (lowerCheck.contains("npc") || lowerCheck.contains("händler") || lowerCheck.contains("basar")
+			|| lowerCheck.contains("auktions") || lowerCheck.contains("teleporter") || lowerCheck.contains("quest")) {
+			return null;
+		}
+
+		String detectedRarity = extractRarityFromText(norm);
+		if (detectedRarity.isBlank() && rarityHint != null && !rarityHint.isBlank()) {
+			detectedRarity = rarityHint.trim();
+		}
+		norm = stripRarityTokens(norm);
+
 		if (playerName != null && !playerName.isBlank()) {
 			String escaped = Pattern.quote(playerName.trim());
 			norm = norm.replaceAll("(?i)\\b" + escaped + "(?:'s|s|’s)?\\s*", " ");
@@ -138,10 +237,61 @@ public final class PetTracker {
 		}
 
 		name = sanitizePetName(name);
-		if (name.isBlank() || name.length() > 32) {
+		if (name.isBlank() || name.length() > 36) {
 			return null;
 		}
-		return new PetInfo(name, level, source, System.currentTimeMillis());
+		String type = detectKnownType(name);
+		if (type.isBlank()) {
+			type = name;
+		}
+		return new PetInfo(type, name, level, detectedRarity, true, source, System.currentTimeMillis());
+	}
+
+	public static String extractRarityFromText(String text) {
+		if (text == null || text.isBlank()) {
+			return "";
+		}
+		String lower = text.toLowerCase(Locale.ROOT);
+		if (lower.contains("mythisch") || lower.contains("mythic")) return "Mythisch";
+		if (lower.contains("legendär") || lower.contains("legendaer") || lower.contains("legendary")) return "Legendär";
+		if (lower.contains("episch") || lower.contains("epic")) return "Episch";
+		if (lower.contains("selten") || lower.contains("rare")) return "Selten";
+		if (lower.contains("ungewöhnlich") || lower.contains("ungewoehnlich") || lower.contains("uncommon")) return "Ungewöhnlich";
+		if (lower.contains("gewöhnlich") || lower.contains("gewoehnlich") || lower.contains("common")) return "Gewöhnlich";
+		return "";
+	}
+
+	public static String rarityFromMinecraftColorRgb(Integer rgb) {
+		if (rgb == null) {
+			return "";
+		}
+		int masked = rgb & 0xFFFFFF;
+		return switch (masked) {
+			case 0xFFAA00 -> "Legendär";
+			case 0xAA00AA -> "Episch";
+			case 0x5555FF -> "Selten";
+			case 0x55FF55 -> "Ungewöhnlich";
+			case 0xFF55FF -> "Mythisch";
+			default -> "";
+		};
+	}
+
+	public static String detectKnownType(String cleanName) {
+		if (cleanName == null || cleanName.isBlank()) {
+			return "";
+		}
+		String lower = cleanName.toLowerCase(Locale.ROOT);
+		for (String known : KNOWN_PET_TYPES) {
+			if (lower.contains(known.toLowerCase(Locale.ROOT))) {
+				return known;
+			}
+		}
+		return "";
+	}
+
+	private static String stripRarityTokens(String text) {
+		return text.replaceAll("(?i)\\[(?:mythisch|mythic|legendär|legendary|episch|epic|selten|rare|ungewöhnlich|uncommon|gewöhnlich|common)\\]", " ")
+			.replaceAll("\\s{2,}", " ").trim();
 	}
 
 	private static String sanitizePetName(String name) {
@@ -149,7 +299,6 @@ public final class PetTracker {
 			return "";
 		}
 		String clean = GermanNumberParser.stripFormatting(name);
-		// Führende Symbole/Sonderzeichen außer Buchstaben/Zahlen trimmen
 		clean = clean.replaceAll("^[^\\p{L}\\p{N}]+", "").replaceAll("[^\\p{L}\\p{N}\\- ]+$", "").trim();
 		if (clean.toLowerCase(Locale.ROOT).endsWith("-pet") || clean.toLowerCase(Locale.ROOT).endsWith(" pet")) {
 			clean = clean.substring(0, clean.length() - 4).trim();

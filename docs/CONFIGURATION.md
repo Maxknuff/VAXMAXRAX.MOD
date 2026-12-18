@@ -17,12 +17,15 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 - **Scoreboard-Diagnose-Modus (`scoreboardDebugEnabled`)**: Protokolliert Scoreboard-Updates gedrosselt ins Log und blendet in *Allgemein & Server* eine Live-Diagnose-Karte ein (`/vs debug scoreboard`).
 
 ### Wirtschaft, Farming, Insel & Pets
-- **Aktive Farming-Rate (`farmingRateEnabled`)**: Standardmäßig `true`. Berechnet `Coins/h` nur nach bestätigter Aktivität aus realen Market-Verkaufspreisen (`marketSellPrice`) und pausiert bei Inaktivität (~2,5 Min.).
-- **Aktuelles Pet erkennen (`petTrackerEnabled`)**: Standardmäßig `true`. Erkennt dein eigenes aktives Pet aus Entities, `/pets` und Chat (`Aktuelles Pet: <Name> – Level <Lv>`).
+- **Aktive Farming-Rate (`farmingRateEnabled`)**: Standardmäßig `true`. Berechnet `Coins/h` nur nach bestätigter Aktivität in SkyBlock aus realen Market-Verkaufspreisen (`marketSellPrice`) und pausiert bei Inaktivität (~2,5 Min.).
+- **Farming-Rate Aktivierungsschwelle (`farmingActivationThresholdCoins`)**: Standardmäßig `100.000` Coins (in `10k`-Schritten anpassbar). Vor Erreichen dieses nachweisbaren Farm-Wertes bleibt die Rate inaktiv.
+- **Aktuelles Pet erkennen (`petTrackerEnabled`)**: Standardmäßig `true`. Erkennt dein eigenes aktives Pet (Typ, Name, Level, Seltenheit) aus Entities, `/pets` und Chat (`Aktuelles Pet: <Name> – Level <Lv>`).
+- **Enderdrache nach `/home` ausrüsten (`autoEquipEnderdragonOnHome`)**: Standardmäßig `true`. Führt nach abgeschlossenem `/home`-Teleport einmalig `/pet equip Enderdrache` aus.
 - **Insel Ziel-Level (`islandTargetLevel`)**: `0` bedeutet automatisch nächstes Level (`aktuell + 1`); Werte `1..500` legen ein festes Wunsch-Ziellevel für den Island-Level-Rechner fest.
 
-### Inventar & Mines (`Inventar & Tooltips`)
-- **Mines Auto-Einlagerung (`minesAutoDepositEnabled`)**: Standardmäßig `true`. Lagert in erkannten Veylor-Mines-Einlagerungstruhen automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff` ein.
+### Steuerung, Maus-Sperre & Mines-Trash
+- **Maus-Sperre (`mouseLockFeatureEnabled`)**: Standardmäßig `true`. Aktiviert die belegbare Maus-Sperre (Release durch `ESC`, Menü-Öffnung oder erneuten Hotkey).
+- **Mines-Trash Automatik (`minesAutoTrashEnabled`)**: Standardmäßig `true`. Verschiebt in erkannten serverseitigen Trash-/Mülleimer-Menüs automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff`.
 
 ## Economy & Profit — Verifikationsablauf auf Veylor
 

@@ -36,6 +36,7 @@ public final class ModConfig {
 	public boolean autoRecordItemwert = true;
 	public boolean profitTrackerEnabled = true;
 	public boolean farmingRateEnabled = true;
+	public double farmingActivationThresholdCoins = 100_000.0;
 	public int priceCacheMaxAgeHours = 72;
 
 	// Dungeons, Bosse & obere Statusanzeigen
@@ -45,8 +46,12 @@ public final class ModConfig {
 	public boolean recordDungeonHistory = true;
 	public boolean hotbarTrackingEnabled = true;
 
-	// Mines & Automatisierung
+	// Mines, Trash & Automatisierung
 	public boolean minesAutoDepositEnabled = true;
+	public boolean minesAutoTrashEnabled = true;
+	public boolean mouseLockFeatureEnabled = true;
+	public boolean autoEquipEnderdragonOnHome = true;
+	public String homeAutoEquipPetName = "Enderdrache";
 
 	// Skills, Insel, Pets & Slayer/Quests
 	public boolean skillTrackerEnabled = true;
@@ -118,5 +123,9 @@ public final class ModConfig {
 		hudBackgroundOpacity = Math.max(0.15, Math.min(1.0, hudBackgroundOpacity));
 		editorGridSize = Math.max(4, Math.min(32, editorGridSize));
 		priceCacheMaxAgeHours = Math.max(1, Math.min(720, priceCacheMaxAgeHours));
+		farmingActivationThresholdCoins = Math.max(0.0, Math.min(10_000_000.0, farmingActivationThresholdCoins));
+		if (homeAutoEquipPetName == null || homeAutoEquipPetName.isBlank()) {
+			homeAutoEquipPetName = "Enderdrache";
+		}
 	}
 }

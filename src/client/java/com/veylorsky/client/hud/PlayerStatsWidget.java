@@ -2,6 +2,7 @@ package com.veylorsky.client.hud;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
+import com.veylorsky.client.qol.MouseLockManager;
 import com.veylorsky.client.ui.UiRenderer;
 import com.veylorsky.client.ui.UiTheme;
 import com.veylorsky.util.NumberFormatter;
@@ -58,7 +59,8 @@ public final class PlayerStatsWidget implements HudWidget {
 
 		boolean hasMana = mana != null && maxMana != null && maxMana > 0;
 		boolean hasPetXp = petXp != null && petXp > 0;
-		dynamicHeight = 58 + (hasMana ? 12 : 0) + (hasPetXp ? 12 : 0);
+		boolean mouseLocked = MouseLockManager.getInstance().isRawLockedState();
+		dynamicHeight = 58 + (hasMana ? 12 : 0) + (hasPetXp ? 12 : 0) + (mouseLocked ? 12 : 0);
 
 		UiRenderer.drawGlassCard(g, 0, 0, getBaseWidth(), dynamicHeight, 6, UiTheme.hudBackgroundColor(), UiTheme.BORDER_SUBTLE);
 		g.fill(0, 5, 2, dynamicHeight - 5, UiTheme.secondaryAccent());
@@ -83,6 +85,11 @@ public final class PlayerStatsWidget implements HudWidget {
 
 		if (hasPetXp) {
 			drawRow(g, font, "Pet XP", "+" + NumberFormatter.formatExactCoins(petXp), y, UiTheme.GOLD);
+			y += 12;
+		}
+
+		if (mouseLocked) {
+			drawRow(g, font, "Maus", "Gesperrt (ESC)", y, UiTheme.WARNING);
 			y += 12;
 		}
 

@@ -26,7 +26,7 @@ Die Mod ist strikt modular und nach Fabric Split-Environment-Source-Sets aufgeba
 - `PriceCache`: Persistenter JSON-Cache (`config/veylorsky/price_cache_v2.json`) für reale beobachtete Basar-, Market-, AH- und `/itemwert`-Preise mit Item-Varianten-Trennung sowie isolierter `marketSellPrice`-Ablage.
 - `ItemVariantHelper`: Erzeugt deterministische Attribut-/Verzauberungs-/Trank-/Seltenheits-Signaturen für exakten Inventory Value.
 - `LorePriceParser`: Extrahiert Preise aus Item-Lores mit strikter Wortgrenzen-Trennung zwischen Spieler-Verkaufspreisen (`Verkaufspreis`/`zum Verkaufen`/`Erlös`), Kauf-/Ankaufpreisen (`Ankaufpreis`/`Kaufpreis`/`zum Kaufen`) und unverkäuflichen Items.
-- `FarmingSessionTracker`: Verfolgt aktive Farming-Phasen anhand wiederholter Item-/Coin-Signale, pausiert nach ~2,5 Min. Inaktivität und berechnet Coins/h ausschließlich aus realen Veylor-Market-Verkaufspreisen.
+- `FarmingSessionTracker`: Verfolgt aktive Farming-Phasen anhand wiederholter realer Item-Signale, schließt Lobby & Kontostand-Deltas aus, aktiviert die Rate ab der konfigurierbaren `100.000`-Coins-Schwelle und pausiert nach ~2,5 Min. Inaktivität.
 - `ContainerScreenScraper`: Liest geöffnete Veylor-Menüs (`/bazaar`, `/ah`, `/market`, `/skills`, `/pets`) passiv alle 8 Ticks aus.
 - `ProfitTracker`: Session-Bilanz (Netto-Profit, Coins/Stunde, Transaktionsverlauf).
 
@@ -40,7 +40,9 @@ Die Mod ist strikt modular und nach Fabric Split-Environment-Source-Sets aufgeba
 ### 5. Quality of Life & Mixins (`com.veylorsky.client.qol.*` / `mixin.*`)
 - `TooltipEnhancer`: Hängt reale Preisdaten, Stack-Gesamtwert und Schutzstatus an Item-Tooltips an (`ItemTooltipCallback`).
 - `ItemLockManager` + `MultiPlayerGameModeMixin`: Verhindert das Wegwerfen (`dropItem`) und Verschieben/Verkaufen geschützter Items in fremde Menüs (`handleContainerInput`).
-- `MinesAutoDepositManager` + `MinesDepositRules`: Erkennt eindeutig verifizierte Mines-Einlagerungstruhen nach `/mines` und lagert gedrosselt per `QUICK_MOVE` ausschließlich ungeschützte Stacks von `Cobblestone`, `Deepslate` und `Tuff` ein.
+- `MinesAutoDepositManager` + `MinesDepositRules`: Erkennt eindeutig verifizierte serverseitige Trash-/Mülleimer-Menüs und verschiebt dort gedrosselt per `QUICK_MOVE` ausschließlich ungeschützte Stacks von `Cobblestone`, `Deepslate` und `Tuff` (unter Beachtung von UI-Steuerbuttons und Kapazität).
+- `HomePetAutoEquipManager` + `ClientPacketListenerMixin`: Wartet nach `/home` auf abgeschlossenen Teleport + Ankunft und rüstet optional einmalig `/pet equip Enderdrache` aus.
+- `MouseLockManager` + `MouseHandlerMixin`: Optionale Kamera-/Maus-Sperre im Spiel mit automatischer Menü-Freigabe und `ESC`-Entsperrung.
 - `InventoryOverlayManager`: Live-Suchleiste mit Slot-Highlighting, Container-Wertanzeige und Schnellbefehl-Pills auf `AbstractContainerScreen`.
 - `ChatEnhancer`: Zeitstempel, Duplikat-Komprimierung, Leerzeilen- und Werbefilter sowie getrennte Auswertung von Server-Systemnachrichten vs. Spieler-Chat.
 

@@ -75,6 +75,8 @@ public final class SkillTracker {
 	private final Map<String, SkillData> skills = new LinkedHashMap<>();
 	private String lastActiveSkillKey = null;
 	private double totalSessionXpGained = 0.0;
+	private String lastXpEventSummary = "";
+	private long lastXpEventTimeMs = 0L;
 
 	public static SkillTracker getInstance() {
 		return INSTANCE;
@@ -108,6 +110,8 @@ public final class SkillTracker {
 		data.lastXpUpdatedMs = nowMs;
 		data.lastUpdatedMs = nowMs;
 		lastActiveSkillKey = key;
+		lastXpEventSummary = "+" + com.veylorsky.util.NumberFormatter.formatExactCoins(xpGain) + " " + data.name + " XP";
+		lastXpEventTimeMs = nowMs;
 	}
 
 	public synchronized void recordLevelUp(String skillName, int newLevel) {
@@ -168,6 +172,14 @@ public final class SkillTracker {
 		return totalSessionXpGained;
 	}
 
+	public synchronized String getLastXpEventSummary() {
+		return lastXpEventSummary;
+	}
+
+	public synchronized long getLastXpEventTimeMs() {
+		return lastXpEventTimeMs;
+	}
+
 	public synchronized double getSessionTotalXpPerHour(long nowMs) {
 		if (totalSessionXpGained <= 0) {
 			return 0.0;
@@ -197,6 +209,8 @@ public final class SkillTracker {
 		skills.clear();
 		lastActiveSkillKey = null;
 		totalSessionXpGained = 0.0;
+		lastXpEventSummary = "";
+		lastXpEventTimeMs = 0L;
 	}
 
 	/**
@@ -204,6 +218,8 @@ public final class SkillTracker {
 	 */
 	public synchronized void resetSessionCountersKeepLevels(long nowMs) {
 		totalSessionXpGained = 0.0;
+		lastXpEventSummary = "";
+		lastXpEventTimeMs = 0L;
 		for (SkillData d : skills.values()) {
 			d.sessionXpGained = 0.0;
 			d.lastXpGain = 0.0;

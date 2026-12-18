@@ -34,14 +34,15 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Kompaktes Mining-HUD:** Zeigt optional den erkannten Mining-Fortschritt dezent und ohne Animationen an (z. B. `Mine: 73 %`), frei verschiebbar im HUD-Editor.
 - **Obere Statusanzeigen & BossBar-Trennung:** Erkennt ausgerüstete Pets, Mining-/Skill-Fortschritt und Server-Status separat, sodass sie niemals mit echten Bossgegnern verwechselt werden.
 - **ActionBar-Datenquelle für Spieler-Stats:** Liest Leben, Schutz, Mana und Skill-XP zuverlässig aus der ActionBar und stellt alle Werte im sauberen `Spieler-Stats`-Widget mit Tausendertrennzeichen dar.
-- **Skills & sekundengenaues Session-System:** Start-/Stop-Schaltfläche (`Start Session` / `Session beenden`) direkt im Mod-Menü mit dynamischer Rate (`XP / vergangene Sekunden × 3600`, ohne künstliche Zeitkonstanten) und automatischem Inaktivitäts-Ende nach 5 Minuten.
+- **Eigener Bereich „XP & Skills“ + Session-System:** Eigenes Session-Dashboard im Mod-Menü (*XP & Skills*) mit aktivem Skill, aktuellem XP-Stand, Session-XP, dynamischer Rate (`XP / vergangene Sekunden × 3600`), Session-Zeit, letztem XP-Ereignis, Session-Status (`Start Session` / `Session beenden`), 5-Minuten-Inaktivitäts-Auto-Ende und optionalem kompaktem XP-HUD.
 - **Island Level Rechner:** Berechnung über `Level = floor(sqrt(Wert / 100))`, Zielwert `100 × L²`, fehlender Wert und benötigte Diamantblöcke (`ceil(Fehlender Wert / 600)`), konfigurierbares Ziellevel, `/is level`-Abruf und vollständige 16-Blöcke-Wertetabelle (nur bei real vorhandenem Inselwert).
-- **Aktives Pet (`PetTracker`):** Erkennt dein eigenes aktives Pet automatisch aus sicheren Begleiter-/Hologramm-Entities, `/pets`-Menü und Chat (z. B. `Aktuelles Pet: Skelett – Level 9`) sowie über den manuellen Scan-Button und `/vs pet`.
+- **Verbesserte Pet-Erkennung & `/home` Auto-Equip:** Erkennt dein eigenes aktives Pet inkl. Typ, Level, Name und Seltenheit (`Aktuelles Pet: Iron Golem – Level 9`) aus Entities/Passagieren/Hologrammen, `/pets`-Menü und Chat (sicher getrennt von Kampf-Mobs & fremden Pets). Rüstet nach abgeschlossenem `/home`-Teleport auf Wunsch automatisch `/pet equip Enderdrache` aus.
+- **Maus-Sperre (Mouse Lock) & freie Tastenbelegung (`Controls / Tastaturbelegung`):** Alle 8 Mod-Keybinds starten unbelegt und lassen sich frei im Mod-Menü (Tastatur & Maus, mit Konflikterkennung) konfigurieren. Optionale Maus-Sperre gegen ungewollte Kameradrehung im Spiel (jederzeit per ESC, Menü-Öffnung oder Hotkey aufhebbar).
 - **Strenge Dungeon-Erkennung:** Trennt echte Dungeon-Runs sauber von Server-Events wie *„Festmahl der Zitadelle“*.
 - **Slayer- & Auftrags-Tracker:** Aktiviert sich erst nach mindestens zwei zusammengehörigen Slayer-Meldungen innerhalb des Zeitfensters (verhindert Fehlauslösungen durch einzelne Chat-Zeilen) und setzt sich bei Inaktivität zurück.
 
 ### Wirtschaft, Market, Farming, Basar, Auktionshaus & Itemwerte
-- **Market-Verkaufspreise & Aktive Farming-Rate:** Nutzt für die Farming-`Coins/Stunde`-Berechnung ausschließlich reale Spieler-Verkaufspreise aus dem Veylor `/market` (niemals höhere Ankaufpreise, Player-Trades oder AH-Preise) sowie einen zeitlichen Aktivitätsfilter, der im Leerlauf (~2,5 Min.) pausiert.
+- **Market-Verkaufspreise & 100k-Farming-Rate:** Nutzt für die Farming-`Coins/Stunde`-Berechnung ausschließlich reale Spieler-Verkaufspreise aus dem Veylor `/market` (niemals höhere Ankaufpreise, Player-Trades oder AH-Preise). Schließt Lobby-Aufenthalte und vorhandenes Kontoguthaben strikt aus und aktiviert die Anzeige erst ab **100.000 Coins** nachweisbarem Farm-Item-Wert (konfigurierbar; die gesammelten 100k fließen vollständig in die Zeitrate ein).
 - **Passiver Markt-Scraper:** Liest beim Öffnen von `/bazaar`, `/ah`, `/market` oder `/shop` reale Kauf-/Verkaufspreise und niedrigste Sofortkaufpreise aus den Item-Lores aus.
 - **`/itemwert`-Erfassung:** Erkennt Durchschnittspreis-Antworten von `/itemwert` im Chat und speichert sie automatisch lokal.
 - **Erweiterte Tooltips:** Zeigt erfasste Basar-, AH- und `/itemwert`-Preise inklusive Alter der Daten (z. B. `vor 4m`) sowie automatischem Stack-Gesamtwert.
@@ -53,7 +54,7 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Run-Historie:** Speichert abgeschlossene Runs mit Dauer, Kills, Toden und Bossname lokal in `config/veylorsky/dungeon_history.json`.
 
 ### Quality of Life & Modernes UI
-- **Mines Auto-Einlagerung (`/mines`):** Erkennt gezielt geöffnete Veylor-Mines-Einlagerungstruhen und verschiebt automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff` unter Berücksichtigung freier Truhen-Kapazität.
+- **Mines-Trash Automatik:** Erkennt gezielt geöffnete serverseitige Trash-/Mülleimer-Menüs und verschiebt ausschließlich `Cobblestone`, `Deepslate` und `Tuff` (statt in die Mines-Truhe), ohne Items fallenzulassen oder fremde Container anzufassen.
 - **Item-Schutz (Slot Lock):** Schützt wichtige Ausrüstung per Taste `L` vor versehentlichem Wegwerfen (`Q` / `Ctrl+Q`) oder Verschieben/Verkaufen in fremde Menüs.
 - **Inventar-Suchleiste & Highlighting:** Live-Suchfeld in Truhen, Basar, AH und Inventaren mit cyan-türkiser Hervorhebung passender Slots.
 - **Schnellbefehl-Leiste & Quick-Menü:** Direkter Zugriff auf `/bazaar`, `/ah`, `/market`, `/skills`, `/is`, `/itemwert`, `/pets`, `/guide`, `/ec`.
@@ -77,22 +78,24 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 1. Installiere **Minecraft 26.3** mit dem **Fabric Loader (`>= 0.20.1`)**.
 2. Lade die passende **Fabric API (`0.169.4+26.3` oder neuer)** in deinen `mods/`-Ordner.
-3. Lege die Datei `veylor-skyblock-mod-1.0.2.jar` in deinen `.minecraft/mods/`-Ordner.
+3. Lege die Datei `veylor-skyblock-mod-1.0.3.jar` in deinen `.minecraft/mods/`-Ordner.
 4. Starte Minecraft über das Fabric-Profil (Java 25 erforderlich).
 
 ---
 
 ## Steuerung & Befehle
 
-### Standard-Tastenkürzel (in den Minecraft-Steuerungseinstellungen anpassbar)
+### Standard-Tastenkürzel & Controls
 
-| Taste | Funktion |
-| :--- | :--- |
-| `Rechts-Shift` | Einstellungen & Dashboard öffnen |
-| `H` | Interaktiven HUD-Editor öffnen |
-| `K` | Schnellmenü (Veylor-Befehls-Palette) öffnen |
-| `L` | Item in der Hand oder unter dem Mauszeiger schützen/entsperren |
-| `O` | HUD-Overlay ein-/ausblenden |
+Alle Mod-Tastenbelegungen starten bewusst **unbelegt (`Unbound`)**, um Konflikte zu vermeiden, und können im Mod-Menü unter **Controls / Tasten** (oder in den Minecraft-Steuerungsoptionen) frei auf Tastatur- oder Maustasten gelegt werden:
+
+- **Hauptmenü öffnen** (alternativ jederzeit über Fabric **Mod Menu** oder `/vs`)
+- **HUD ein-/ausblenden**
+- **HUD-Editor öffnen** (alternativ `/vs hud`)
+- **Schnellmenü öffnen** (alternativ `/vs quick`)
+- **Item-Schutz**
+- **Maus sperren / freigeben** (`Mouse Lock`, jederzeit über `ESC` aufhebbar)
+- **Session starten** / **Session beenden** (alternativ `/vs session start|stop`)
 
 ### Client-Befehle
 
@@ -140,7 +143,7 @@ Voraussetzung: **JDK 25**.
 ```
 
 Die fertige Mod-JAR liegt anschließend unter:
-`build/libs/veylor-skyblock-mod-1.0.2.jar`
+`build/libs/veylor-skyblock-mod-1.0.3.jar`
 
 Tests ausführen:
 

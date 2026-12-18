@@ -25,6 +25,7 @@ import com.veylorsky.skyblock.SkillTracker;
 import com.veylorsky.util.GermanNumberParser;
 import com.veylorsky.util.NumberFormatter;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -56,12 +57,14 @@ import java.util.function.Supplier;
 public final class VeylorConfigScreen extends Screen {
 	private enum Category {
 		DASHBOARD("Übersicht", "Live-Status, Scoreboard & Schnellzugriff"),
-		GENERAL("Allgemein & Server", "Veylor-Erkennung & Aktivierungsregeln"),
-		HUD("HUD & Design", "Widgets, Transparenz, Farben & HUD-Editor"),
-		ECONOMY("Wirtschaft & Basar", "Preistracker, Basar/AH & Cache-Browser"),
+		GENERAL("Allgemein & Server", "Veylor-Erkennung, Maus-Sperre & Diagnose"),
+		XP_SKILLS("XP & Skills", "Session-System, XP/Stunde & verfolgter Skill"),
+		ISLAND_PETS("Insel, Pets & Slayer", "Island-Level, Blockwerte, Pets & /home-Pet"),
+		ECONOMY("Wirtschaft & Basar", "Market-Verkaufspreise, 100k-Schwelle & Cache"),
 		DUNGEONS("Dungeons & Bosse", "Run-Timer, Boss-HP & Run-Historie"),
-		SKILLS("Skills, Insel & Pets", "Session-XP, Island-Level, Pets & Slayer"),
-		INVENTORY("Inventar & Tooltips", "Tooltips, Inventarsuche & Item-Schutz"),
+		HUD("HUD & Design", "Widgets, Transparenz, Farben & HUD-Editor"),
+		INVENTORY("Inventar & Trash", "Tooltips, Mines-Trash, Suche & Item-Schutz"),
+		CONTROLS("Controls / Tasten", "Eigene Tastenbelegungen & Konflikte"),
 		CHAT("Chat & Shortcuts", "Chat-Filter, Duplikate & Schnellmenü"),
 		BACKUP("Backup & Reset", "Sicherung, Import/Export & Zurücksetzen");
 
@@ -109,6 +112,7 @@ public final class VeylorConfigScreen extends Screen {
 	private double targetScroll = 0.0;
 	private int contentHeight = 0;
 	private SettingItem activeSlider = null;
+	private KeyMapping listeningKeyMapping = null;
 	private boolean draggingScrollbar = false;
 	private String statusNotice = "";
 	private long statusNoticeUntilMs = 0L;
@@ -201,6 +205,8 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.allowAllVeylorSubmodes, v -> cfg.allowAllVeylorSubmodes = v));
 		allSettings.add(toggle(Category.GENERAL, "Verbindungsstatus im Dashboard", "Zeigt den aktuellen Veylor-Erkennungsstatus oben im Menü.",
 			() -> cfg.showServerStatusInGui, v -> cfg.showServerStatusInGui = v));
+		allSettings.add(toggle(Category.GENERAL, "Maus-Sperre aktivierbar (Mouse Lock)", "Erlaubt das Sperren ungewollter Kameradrehung per Hotkey (ESC hebt immer auf).",
+			() -> cfg.mouseLockFeatureEnabled, v -> cfg.mouseLockFeatureEnabled = v));
 		allSettings.add(toggle(Category.GENERAL, "Scoreboard-Diagnose-Modus", "Protokolliert empfangene Scoreboard-Daten gedrosselt und zeigt Live-Details unten.",
 			() -> cfg.scoreboardDebugEnabled, v -> cfg.scoreboardDebugEnabled = v));
 		allSettings.add(action(Category.GENERAL, "Scoreboard-Diagnose ins Log", "Schreibt die aktuell empfangenen Scoreboard-Zeilen und Treffer sofort ins Log.",
@@ -246,6 +252,10 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.profitTrackerEnabled, v -> cfg.profitTrackerEnabled = v));
 		allSettings.add(toggle(Category.ECONOMY, "Aktive Farming-Rate (Veylor Market)", "Berechnet Coins/h ausschließlich aus realen Market-Verkaufspreisen bei aktivem Farming.",
 			() -> cfg.farmingRateEnabled, v -> cfg.farmingRateEnabled = v));
+		allSettings.add(slider(Category.ECONOMY, "Farming-Rate Aktivierungsschwelle", "Mindest-Verkaufswert gesammelter Items, bevor Coins/h angezeigt wird.",
+			0, 500_000, 10_000, () -> cfg.farmingActivationThresholdCoins,
+			v -> cfg.farmingActivationThresholdCoins = Math.round(v / 10_000.0) * 10_000.0,
+			v -> v <= 0 ? "Sofort (0 Coins)" : NumberFormatter.formatCoins(Math.round(v / 10_000.0) * 10_000.0) + " Coins"));
 		allSettings.add(slider(Category.ECONOMY, "Preis-Cache Gültigkeit (Stunden)", "Maximales Alter gespeicherter Preise für Tooltips und Bewertungen.",
 			1, 168, 1, () -> cfg.priceCacheMaxAgeHours, v -> cfg.priceCacheMaxAgeHours = (int) Math.round(v),
 			v -> Math.round(v) + " Std."));
@@ -283,33 +293,30 @@ public final class VeylorConfigScreen extends Screen {
 				rebuildSettings();
 			}));
 
-		// --- SKILLS, INSEL & PETS ---
-		allSettings.add(action(Category.SKILLS, "Session starten (XP, Coins & Farming)", "Setzt Session-Zähler auf 0 und misst sekundengenau (Auto-Ende nach 5m XP-Inaktivität).",
-			"Start Session", () -> {
-				LiveGameDataTracker.getInstance().startFullSession();
-				setNotice("Neue Session gestartet (00:00).");
-			}));
-		allSettings.add(action(Category.SKILLS, "Laufende Session beenden", "Beendet die aktive Session manuell und friert Endwerte ein.",
-			"Session beenden", () -> {
-				LiveGameDataTracker.getInstance().endFullSession();
-				setNotice("Session beendet.");
-			}));
-		allSettings.add(toggle(Category.SKILLS, "Skill-Tracker aktiv", "Erfasst Skill-XP aus ActionBar und /skills-Menüs.",
+		// --- XP & SKILLS ---
+		allSettings.add(toggle(Category.XP_SKILLS, "Skill-Tracker aktiv", "Erfasst Skill-XP aus ActionBar und /skills-Menüs.",
 			() -> cfg.skillTrackerEnabled, v -> cfg.skillTrackerEnabled = v));
-		allSettings.add(toggle(Category.SKILLS, "XP pro Stunde berechnen", "Berechnet XP/h dynamisch aus erhaltenen XP ÷ vergangene Sekunden × 3600.",
+		allSettings.add(toggle(Category.XP_SKILLS, "XP pro Stunde berechnen", "Berechnet XP/h dynamisch aus erhaltenen XP ÷ vergangene Sekunden × 3600.",
 			() -> cfg.showXpPerHour, v -> cfg.showXpPerHour = v));
-		allSettings.add(toggle(Category.SKILLS, "Aktuelles Pet erkennen & anzeigen", "Erkennt dein eigenes aktives Pet aus Entities, /pets und Chat.",
+		HudWidgetConfig xpWidgetCfg = cfg.getWidget("skills_xp");
+		allSettings.add(toggle(Category.XP_SKILLS, "Kompaktes XP-HUD anzeigen", "Blendet das kleine Skill- & XP/h-Overlay im Spiel ein oder aus.",
+			() -> xpWidgetCfg.enabled, v -> xpWidgetCfg.enabled = v));
+
+		// --- INSEL, PETS & SLAYER ---
+		allSettings.add(toggle(Category.ISLAND_PETS, "Aktuelles Pet erkennen & anzeigen", "Erkennt dein eigenes Pet (Typ, Level, Seltenheit) aus Entities, /pets und Chat.",
 			() -> cfg.petTrackerEnabled, v -> cfg.petTrackerEnabled = v));
-		allSettings.add(action(Category.SKILLS, "Aktives Pet manuell aktualisieren", "Sucht sofort nach deinem eigenen Begleiter-Pet in der Nähe.",
+		allSettings.add(action(Category.ISLAND_PETS, "Aktives Pet manuell aktualisieren", "Sucht sofort nach deinem eigenen Begleiter-Pet in der Nähe.",
 			"Pet scannen", () -> {
 				boolean found = LiveGameDataTracker.getInstance().refreshPetNow(minecraft);
 				var p = PetTracker.getInstance().getActivePet();
-				setNotice(found && p != null ? "Pet erkannt: " + p.formatDisplay() : "Kein eigenes Pet sicher gefunden.");
+				setNotice(found && p != null ? "Pet erkannt: " + p.formatDetailedDisplay() : "Kein eigenes Pet sicher gefunden.");
 			}));
-		allSettings.add(slider(Category.SKILLS, "Insel Ziel-Level (0 = Nächstes)", "Legt das gewünschte Ziel-Level für den Island-Level-Rechner fest.",
+		allSettings.add(toggle(Category.ISLAND_PETS, "Enderdrache nach /home ausrüsten", "Sendet nach abgeschlossenem /home automatisch /pet equip Enderdrache (wenn nötig).",
+			() -> cfg.autoEquipEnderdragonOnHome, v -> cfg.autoEquipEnderdragonOnHome = v));
+		allSettings.add(slider(Category.ISLAND_PETS, "Insel Ziel-Level (0 = Nächstes)", "Legt das gewünschte Ziel-Level für den Island-Level-Rechner fest.",
 			0, 500, 1, () -> cfg.islandTargetLevel, v -> cfg.islandTargetLevel = (int) Math.round(v),
 			v -> Math.round(v) <= 0 ? "Auto (+1)" : "Lv. " + Math.round(v)));
-		allSettings.add(action(Category.SKILLS, "Inselwert über /is level abrufen", "Sendet einmalig /is level (spamt niemals /is calc mit 5m Cooldown).",
+		allSettings.add(action(Category.ISLAND_PETS, "Inselwert über /is level abrufen", "Sendet einmalig /is level (spamt niemals /is calc mit 5m Cooldown).",
 			"/is level", () -> {
 				if (minecraft.player != null && minecraft.player.connection != null) {
 					minecraft.player.connection.sendCommand("is level");
@@ -318,7 +325,7 @@ public final class VeylorConfigScreen extends Screen {
 					setNotice("Nicht mit einem Server verbunden.");
 				}
 			}));
-		allSettings.add(toggle(Category.SKILLS, "Slayer- & Auftrags-Tracker", "Erfasst Slayer-Aufträge erst nach 2 passenden Signalen.",
+		allSettings.add(toggle(Category.ISLAND_PETS, "Slayer- & Auftrags-Tracker", "Erfasst Slayer-Aufträge erst nach 2 passenden Signalen.",
 			() -> cfg.slayerTrackerEnabled, v -> cfg.slayerTrackerEnabled = v));
 
 		// --- INVENTAR & TOOLTIPS ---
@@ -338,10 +345,13 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.inventoryValueOverlayEnabled, v -> cfg.inventoryValueOverlayEnabled = v));
 		allSettings.add(toggle(Category.INVENTORY, "Schnellbefehl-Buttons im Inventar", "Zeigt kompakte Veylor-Shortcuts links neben Menüs.",
 			() -> cfg.quickActionButtonsEnabled, v -> cfg.quickActionButtonsEnabled = v));
-		allSettings.add(toggle(Category.INVENTORY, "Item-Schutz (Slot Lock)", "Schützt markierte Items (Taste L) vor Q-Drop und Verkauf in fremden Menüs.",
+		allSettings.add(toggle(Category.INVENTORY, "Item-Schutz (Slot Lock)", "Schützt markierte Items vor Q-Drop und Verkauf in fremden Menüs.",
 			() -> cfg.itemLockEnabled, v -> cfg.itemLockEnabled = v));
-		allSettings.add(toggle(Category.INVENTORY, "Mines Auto-Einlagerung (/mines)", "Lagert in der Mines-Truhe automatisch Cobblestone, Deepslate und Tuff ein.",
-			() -> cfg.minesAutoDepositEnabled, v -> cfg.minesAutoDepositEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Mines-Trash Automatik (/mines)", "Verschiebt Cobblestone, Deepslate und Tuff automatisch in das erkannte Trash-/Mülleimer-Menü.",
+			() -> cfg.minesAutoTrashEnabled, v -> {
+				cfg.minesAutoTrashEnabled = v;
+				cfg.minesAutoDepositEnabled = v;
+			}));
 		allSettings.add(action(Category.INVENTORY, "Geschützte Items zurücksetzen",
 			"Aktuell geschützt: " + cfg.lockedItemFingerprints.size() + " Item-Profile.",
 			"Alle entsperren", () -> {
@@ -360,8 +370,25 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.chatHideEmptyLines, v -> cfg.chatHideEmptyLines = v));
 		allSettings.add(toggle(Category.CHAT, "Werbe-Spam im Chat filtern", "Filtert allgemeine Werbe-Tags auf Veylor (Handel bleibt sichtbar).",
 			() -> cfg.chatHideSpamAds, v -> cfg.chatHideSpamAds = v));
-		allSettings.add(toggle(Category.CHAT, "Schnellmenü (Taste K) aktivieren", "Ermöglicht das Öffnen der Befehls-Palette per Hotkey.",
+		allSettings.add(toggle(Category.CHAT, "Schnellmenü aktivieren", "Ermöglicht das Öffnen der Befehls-Palette über die konfigurierte Taste.",
 			() -> cfg.quickMenuEnabled, v -> cfg.quickMenuEnabled = v));
+
+		// --- CONTROLS / TASTATURBELEGUNG ---
+		allSettings.add(toggle(Category.CONTROLS, "Maus-Sperre aktivierbar (Mouse Lock)", "Erlaubt das Sperren ungewollter Kamerabewegungen (ESC hebt Sperre immer auf).",
+			() -> cfg.mouseLockFeatureEnabled, v -> cfg.mouseLockFeatureEnabled = v));
+		for (KeyMapping mapping : VeylorSkyClient.getModKeyMappings()) {
+			allSettings.add(keybindSetting(Category.CONTROLS, mapping));
+		}
+		allSettings.add(action(Category.CONTROLS, "Alle Mod-Tasten auf Unbelegt zurücksetzen", "Entfernt alle Mod-Tastenbelegungen ohne feste Vorgaben.",
+			"Alle löschen", () -> {
+				for (KeyMapping km : VeylorSkyClient.getModKeyMappings()) {
+					km.setKey(InputConstants.UNKNOWN);
+				}
+				KeyMapping.resetMapping();
+				minecraft.options.save();
+				listeningKeyMapping = null;
+				setNotice("Alle Mod-Tasten zurückgesetzt.");
+			}));
 
 		// --- BACKUP & RESET ---
 		allSettings.add(action(Category.BACKUP, "Konfigurations-Backup erstellen", "Speichert die aktuelle Konfiguration als JSON in config/veylorsky/backups/.",
@@ -521,6 +548,9 @@ public final class VeylorConfigScreen extends Screen {
 		} else if (activeCategory == Category.DASHBOARD) {
 			curY = renderDashboard(g, m.bodyX(), curY, itemW, mouseX, mouseY);
 		} else {
+			if (activeCategory == Category.XP_SKILLS) {
+				curY = renderXpSkillsDashboard(g, m.bodyX(), curY, itemW, mouseX, mouseY);
+			}
 			for (SettingItem item : allSettings) {
 				if (item.category() != activeCategory) {
 					continue;
@@ -534,8 +564,10 @@ public final class VeylorConfigScreen extends Screen {
 				curY = renderPriceCacheBrowser(g, m.bodyX(), curY + 4, itemW);
 			} else if (activeCategory == Category.DUNGEONS) {
 				curY = renderDungeonHistory(g, m.bodyX(), curY + 4, itemW);
-			} else if (activeCategory == Category.SKILLS) {
+			} else if (activeCategory == Category.XP_SKILLS) {
 				curY = renderSkillsOverview(g, m.bodyX(), curY + 4, itemW);
+			} else if (activeCategory == Category.ISLAND_PETS) {
+				curY = renderIslandBlockValues(g, m.bodyX(), curY + 4, itemW);
 			}
 		}
 
@@ -589,12 +621,12 @@ public final class VeylorConfigScreen extends Screen {
 
 		double totalXp = SkillTracker.getInstance().getTotalSessionXpGained();
 		double xpPerH = SkillTracker.getInstance().getSessionTotalXpPerHour(now);
-		double farmCph = farming.getCombinedFarmingCoinsPerHour(now);
+		double farmCph = farming.getMarketSellCoinsPerHour(now, cfg.farmingActivationThresholdCoins);
+		String farmTxt = farming.isRateDisplayActive(now, cfg.farmingActivationThresholdCoins) && farmCph > 0
+			? NumberFormatter.formatCoins(farmCph) + " Coins/h"
+			: (farming.isThresholdReached(cfg.farmingActivationThresholdCoins) ? fState.displayName : "Inaktiv (< 100k)");
 		String sessMetrics = "XP: +" + NumberFormatter.formatCoins(totalXp)
-			+ " (" + NumberFormatter.formatCoins(xpPerH) + "/h) • Farm-Rate: "
-			+ (fState == FarmingSessionTracker.FarmingState.ACTIVE && farmCph > 0
-				? NumberFormatter.formatCoins(farmCph) + " Coins/h"
-				: fState.displayName);
+			+ " (" + NumberFormatter.formatCoins(xpPerH) + "/h) • Farm-Rate: " + farmTxt;
 		g.text(font, font.plainSubstrByWidth(sessMetrics, w - 20), x + 10, y + 21, UiTheme.TEXT_PRIMARY, false);
 
 		int sBtnW = 88;
@@ -707,7 +739,10 @@ public final class VeylorConfigScreen extends Screen {
 			ecoHover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
 		g.text(font, "Wirtschaft & Farming", x + 10, y + 8, UiTheme.primaryAccent(), false);
 		g.text(font, "Profit: " + NumberFormatter.formatSignedCoins(profit.getNetProfit()), x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, "Market-Ertrag: " + NumberFormatter.formatCoins(farming.getMarketSellValueGained()), x + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, farming.isThresholdReached(cfg.farmingActivationThresholdCoins)
+			? "Market-Ertrag: " + NumberFormatter.formatCoins(farming.getMarketSellValueGained())
+			: "Farming: Inaktiv (< " + NumberFormatter.formatCoins(cfg.farmingActivationThresholdCoins) + ")",
+			x + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
 		g.text(font, "Inv-Wert: " + NumberFormatter.formatCoins(live.getInventoryRealValue()), x + 10, y + 48, UiTheme.GOLD, false);
 		dashboardClickRegions.add(new ClickRegion(x, y, halfW, 64, () -> switchCategory(Category.ECONOMY)));
 
@@ -716,13 +751,13 @@ public final class VeylorConfigScreen extends Screen {
 		UiRenderer.drawGlassCard(g, rx, y, halfW, 64, 6,
 			skillHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
 			skillHover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
-		g.text(font, "Skills & Dungeons", rx + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "XP, Skills & Dungeons", rx + 10, y + 8, UiTheme.primaryAccent(), false);
 		SkillTracker.SkillData lastSkill = SkillTracker.getInstance().getLastActiveSkill();
 		String skillTxt = lastSkill != null ? lastSkill.name + (lastSkill.level >= 0 ? " Lv." + lastSkill.level : "") : "Noch keine Daten";
 		g.text(font, "Skill: " + font.plainSubstrByWidth(skillTxt, halfW - 55), rx + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, "Erfasste Skills: " + SkillTracker.getInstance().getAllSkills().size(), rx + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Session XP: +" + NumberFormatter.formatCoins(SkillTracker.getInstance().getTotalSessionXpGained()), rx + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
 		g.text(font, "Dungeon-Runs: " + dt.getRunHistory().size() + (dt.hasVerifiedActiveDungeon() ? " (Aktiv)" : ""), rx + 10, y + 48, UiTheme.TEXT_SECONDARY, false);
-		dashboardClickRegions.add(new ClickRegion(rx, y, halfW, 64, () -> switchCategory(Category.SKILLS)));
+		dashboardClickRegions.add(new ClickRegion(rx, y, halfW, 64, () -> switchCategory(Category.XP_SKILLS)));
 		y += 72;
 
 		// Karte 6: Aktuelles Pet & Obere Statusbars (ohne redundante Hotbar-Rohzeile)
@@ -745,7 +780,7 @@ public final class VeylorConfigScreen extends Screen {
 		}));
 
 		String petStr = activePet != null
-			? "Aktuelles Pet: " + activePet.formatDisplay()
+			? "Aktuelles Pet: " + activePet.formatDetailedDisplay()
 			: "Aktuelles Pet: Nicht sicher erkannt";
 		g.text(font, font.plainSubstrByWidth(petStr, w - 20), x + 10, y + 20,
 			activePet != null ? UiTheme.GOLD : UiTheme.TEXT_MUTED, false);
@@ -793,9 +828,87 @@ public final class VeylorConfigScreen extends Screen {
 
 	private void switchCategory(Category cat) {
 		this.activeCategory = cat;
+		this.listeningKeyMapping = null;
 		this.searchBox.setValue("");
 		this.scrollOffset = 0;
 		this.targetScroll = 0;
+	}
+
+	private int renderXpSkillsDashboard(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY) {
+		long now = System.currentTimeMillis();
+		SessionManager sm = SessionManager.getInstance();
+		SkillTracker st = SkillTracker.getInstance();
+		SkillTracker.SkillData cur = st.getLastActiveSkill();
+
+		int cardH = 104;
+		UiRenderer.drawGlassCard(g, x, y, w, cardH, 6, UiTheme.PANEL_BG_CARD,
+			sm.isActive() ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		g.text(font, "XP & Skills Session-Dashboard", x + 10, y + 8, UiTheme.primaryAccent(), false);
+
+		String statusLabel;
+		int statusColor;
+		if (sm.isActive()) {
+			String rem = NumberFormatter.formatDurationMs(sm.getRemainingInactivityMs(now));
+			statusLabel = "Aktiv (Auto-Ende in " + rem + ")";
+			statusColor = UiTheme.SUCCESS;
+		} else if (sm.wasEndedByInactivity()) {
+			statusLabel = "Automatisch beendet (5m Inaktivität)";
+			statusColor = UiTheme.WARNING;
+		} else if (sm.hasStartedBefore()) {
+			statusLabel = "Manuell beendet";
+			statusColor = UiTheme.TEXT_SECONDARY;
+		} else {
+			statusLabel = "Bereit (Start Session klicken)";
+			statusColor = UiTheme.TEXT_MUTED;
+		}
+		g.text(font, font.plainSubstrByWidth(statusLabel, w - 180), x + w - 10 - font.width(font.plainSubstrByWidth(statusLabel, w - 180)), y + 8, statusColor, false);
+
+		String skillStr = cur != null
+			? cur.name + (cur.level >= 0 ? " (Lv." + cur.level + ")" : "")
+			: "Noch kein Skill erfasst";
+		String xpStand = (cur != null && cur.currentXp >= 0 && cur.nextLevelXp > 0)
+			? NumberFormatter.formatExactCoins(cur.currentXp) + " / " + NumberFormatter.formatExactCoins(cur.nextLevelXp) + " XP"
+			: (cur != null && !cur.progressText.isBlank() ? cur.progressText : "- (öffne /skills)");
+
+		g.text(font, "Aktiver Skill: " + font.plainSubstrByWidth(skillStr, w - 100), x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, "Aktueller XP-Stand: " + font.plainSubstrByWidth(xpStand, w - 125), x + 10, y + 34, UiTheme.TEXT_SECONDARY, false);
+
+		double sessionXp = st.getTotalSessionXpGained();
+		double xpPerH = st.getSessionTotalXpPerHour(now);
+		String elapsed = NumberFormatter.formatDurationMs(sm.getElapsedMs(now));
+		g.text(font, "Session-XP: +" + NumberFormatter.formatExactCoins(sessionXp)
+			+ "   •   XP/h: " + NumberFormatter.formatCoins(xpPerH),
+			x + 10, y + 46, UiTheme.GOLD, false);
+		g.text(font, "Vergangene Session-Zeit: " + elapsed + "   •   Status: " + (sm.isActive() ? "Läuft" : "Gestoppt"),
+			x + 10, y + 58, UiTheme.TEXT_PRIMARY, false);
+
+		String lastEv = st.getLastXpEventSummary();
+		String lastEvLine = lastEv.isBlank()
+			? "Letztes XP-Ereignis: Noch keins in dieser Session"
+			: "Letztes XP-Ereignis: " + lastEv + " (" + NumberFormatter.formatRelativeAge(st.getLastXpEventTimeMs(), now) + ")";
+		g.text(font, font.plainSubstrByWidth(lastEvLine, w - 20), x + 10, y + 70, UiTheme.SUCCESS, false);
+
+		int btnW = (w - 28) / 2;
+		int btnY = y + 83;
+		boolean startHover = UiRenderer.isHovered(mouseX, mouseY, x + 10, btnY, btnW, 15);
+		boolean stopHover = UiRenderer.isHovered(mouseX, mouseY, x + 18 + btnW, btnY, btnW, 15);
+		UiRenderer.drawGlassCard(g, x + 10, btnY, btnW, 15, 4,
+			startHover ? 0xFF0E7490 : 0xFF155E75, startHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+		g.centeredText(font, "Start Session", x + 10 + btnW / 2, btnY + 4, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(x + 10, btnY, btnW, 15, () -> {
+			LiveGameDataTracker.getInstance().startFullSession();
+			setNotice("Neue Session gestartet (00:00).");
+		}));
+
+		UiRenderer.drawGlassCard(g, x + 18 + btnW, btnY, btnW, 15, 4,
+			stopHover ? 0xFF7F1D1D : 0xFF3F1D28, stopHover ? UiTheme.DANGER : UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, "Session beenden", x + 18 + btnW + btnW / 2, btnY + 4, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(x + 18 + btnW, btnY, btnW, 15, () -> {
+			LiveGameDataTracker.getInstance().endFullSession();
+			setNotice("Session beendet.");
+		}));
+
+		return y + cardH + 8;
 	}
 
 	private int renderPriceCacheBrowser(GuiGraphicsExtractor g, int x, int y, int w) {
@@ -873,9 +986,10 @@ public final class VeylorConfigScreen extends Screen {
 				y += 30;
 			}
 		}
+		return y + 4;
+	}
 
-		// Kompakte Referenz der Veylor-Insel-Blockwerte (2-spaltig)
-		y += 4;
+	private int renderIslandBlockValues(GuiGraphicsExtractor g, int x, int y, int w) {
 		g.text(font, "Veylor Insel-Blockwerte (Referenz)", x, y, UiTheme.primaryAccent(), false);
 		y += 14;
 		int colW = (w - 6) / 2;
@@ -944,6 +1058,20 @@ public final class VeylorConfigScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		double mx = event.x();
 		double my = event.y();
+
+		// Falls gerade auf eine neue Tasten-/Mausbelegung gewartet wird: sofort binden
+		if (listeningKeyMapping != null) {
+			InputConstants.Key mouseKey = InputConstants.Type.MOUSE.getOrCreate(event.button());
+			listeningKeyMapping.setKey(mouseKey);
+			KeyMapping.resetMapping();
+			minecraft.options.save();
+			setNotice("Belegt: " + Component.translatable(listeningKeyMapping.getName()).getString()
+				+ " -> " + listeningKeyMapping.getTranslatedKeyMessage().getString());
+			listeningKeyMapping = null;
+			playClickSound();
+			return true;
+		}
+
 		LayoutMetrics m = computeLayout();
 
 		// 1. Suchfeld (über native EditBox + Screen-Fokus)
@@ -998,7 +1126,7 @@ public final class VeylorConfigScreen extends Screen {
 			// 6. Scrollbarer Inhaltsbereich (Dashboard-Karten + alle Settings)
 			if (UiRenderer.isHovered(mx, my, m.bodyX(), m.listTop(), m.bodyW(), m.listH())) {
 				String query = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
-				if (query.isEmpty() && activeCategory == Category.DASHBOARD) {
+				if (query.isEmpty() && (activeCategory == Category.DASHBOARD || activeCategory == Category.XP_SKILLS)) {
 					for (ClickRegion region : dashboardClickRegions) {
 						if (UiRenderer.isHovered(mx, my, region.x(), region.y(), region.w(), region.h())) {
 							playClickSound();
@@ -1006,7 +1134,9 @@ public final class VeylorConfigScreen extends Screen {
 							return true;
 						}
 					}
-					return true;
+					if (activeCategory == Category.DASHBOARD) {
+						return true;
+					}
 				}
 
 				List<SettingItem> visible = query.isEmpty()
@@ -1079,6 +1209,21 @@ public final class VeylorConfigScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (listeningKeyMapping != null) {
+			if (event.key() == InputConstants.KEY_ESCAPE) {
+				listeningKeyMapping.setKey(InputConstants.UNKNOWN);
+				setNotice("Taste gelöscht: " + Component.translatable(listeningKeyMapping.getName()).getString());
+			} else {
+				listeningKeyMapping.setKey(InputConstants.getKey(event));
+				setNotice("Belegt: " + Component.translatable(listeningKeyMapping.getName()).getString()
+					+ " -> " + listeningKeyMapping.getTranslatedKeyMessage().getString());
+			}
+			KeyMapping.resetMapping();
+			minecraft.options.save();
+			listeningKeyMapping = null;
+			playClickSound();
+			return true;
+		}
 		if (searchBox.isFocused()) {
 			if (event.key() == InputConstants.KEY_ESCAPE) {
 				searchBox.setFocused(false);
@@ -1092,9 +1237,9 @@ public final class VeylorConfigScreen extends Screen {
 			return true;
 		}
 		if (System.currentTimeMillis() - openTimeMs > 250L
-			&& (event.key() == InputConstants.KEY_RSHIFT
-				|| (VeylorSkyClient.getOpenConfigKey() != null
-					&& KeyMappingHelper.isActiveAndMatches(VeylorSkyClient.getOpenConfigKey(), event)))) {
+			&& VeylorSkyClient.getOpenConfigKey() != null
+			&& !VeylorSkyClient.getOpenConfigKey().isUnbound()
+			&& KeyMappingHelper.isActiveAndMatches(VeylorSkyClient.getOpenConfigKey(), event)) {
 			onClose();
 			return true;
 		}
@@ -1317,5 +1462,101 @@ public final class VeylorConfigScreen extends Screen {
 				return false;
 			}
 		};
+	}
+
+	private SettingItem keybindSetting(Category cat, KeyMapping mapping) {
+		return new SettingItem() {
+			@Override public String label() { return Component.translatable(mapping.getName()).getString(); }
+			@Override public String description() { return findKeyConflictText(mapping); }
+			@Override public Category category() { return cat; }
+			@Override public int height() { return 36; }
+
+			@Override
+			public void render(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY, float dt) {
+				boolean isListening = listeningKeyMapping == mapping;
+				boolean unbound = mapping.isUnbound();
+				String conflict = findKeyConflictText(mapping);
+				boolean hasConflict = !conflict.startsWith("Kein Konflikt");
+
+				int clearW = 20;
+				int keyBtnW = 94;
+				int clearX = x + w - clearW - 10;
+				int keyBtnX = clearX - keyBtnW - 4;
+				int by = y + 9;
+
+				boolean cardHover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, height());
+				boolean keyHover = UiRenderer.isHovered(mouseX, mouseY, keyBtnX, by, keyBtnW, 18);
+				boolean clearHover = UiRenderer.isHovered(mouseX, mouseY, clearX, by, clearW, 18);
+
+				UiRenderer.drawGlassCard(g, x, y, w, height(), 6,
+					cardHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+					isListening ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+
+				String title = Component.translatable(mapping.getName()).getString();
+				g.text(font, font.plainSubstrByWidth(title, w - keyBtnW - clearW - 34), x + 10, y + 7, UiTheme.TEXT_PRIMARY, false);
+				g.text(font, font.plainSubstrByWidth(conflict, w - keyBtnW - clearW - 34), x + 10, y + 20,
+					hasConflict ? UiTheme.WARNING : UiTheme.TEXT_MUTED, false);
+
+				String keyText = isListening
+					? "> Taste drücken <"
+					: (unbound ? "Unbelegt" : mapping.getTranslatedKeyMessage().getString());
+				int border = isListening ? UiTheme.primaryAccent()
+					: (hasConflict ? UiTheme.DANGER : (keyHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent()));
+				int bg = isListening ? 0xFF155E75 : (keyHover ? 0xFF164E63 : UiTheme.PANEL_BG_INPUT);
+				UiRenderer.drawGlassCard(g, keyBtnX, by, keyBtnW, 18, 4, bg, border);
+				int textColor = isListening ? UiTheme.GOLD : (hasConflict ? UiTheme.WARNING : (unbound ? UiTheme.TEXT_MUTED : UiTheme.TEXT_PRIMARY));
+				g.centeredText(font, font.plainSubstrByWidth(keyText, keyBtnW - 8), keyBtnX + keyBtnW / 2, by + 5, textColor);
+
+				UiRenderer.drawGlassCard(g, clearX, by, clearW, 18, 4,
+					clearHover ? 0x66EF4444 : UiTheme.PANEL_BG_INPUT,
+					clearHover ? UiTheme.DANGER : UiTheme.BORDER_SUBTLE);
+				g.centeredText(font, "✕", clearX + clearW / 2, by + 5, unbound ? UiTheme.TEXT_MUTED : UiTheme.TEXT_SECONDARY);
+			}
+
+			@Override
+			public boolean mouseClicked(double mx, double my, int x, int y, int w) {
+				int clearW = 20;
+				int keyBtnW = 94;
+				int clearX = x + w - clearW - 10;
+				int keyBtnX = clearX - keyBtnW - 4;
+				int by = y + 9;
+				if (UiRenderer.isHovered(mx, my, clearX, by, clearW, 18)) {
+					mapping.setKey(InputConstants.UNKNOWN);
+					KeyMapping.resetMapping();
+					minecraft.options.save();
+					listeningKeyMapping = null;
+					setNotice("Belegung entfernt: " + label());
+					return true;
+				}
+				if (UiRenderer.isHovered(mx, my, keyBtnX, by, keyBtnW, 18)) {
+					listeningKeyMapping = mapping;
+					setNotice("Drücke eine Taste / Maustaste (ESC = Unbelegt)");
+					return true;
+				}
+				return false;
+			}
+		};
+	}
+
+	private String findKeyConflictText(KeyMapping target) {
+		if (target.isUnbound()) {
+			return "Kein Konflikt (Unbelegt — frei wählbar)";
+		}
+		if (minecraft == null || minecraft.options == null || minecraft.options.keyMappings == null) {
+			return "Kein Konflikt";
+		}
+		List<String> conflicts = new ArrayList<>();
+		for (KeyMapping other : minecraft.options.keyMappings) {
+			if (other == target || other.isUnbound()) {
+				continue;
+			}
+			if (other.same(target)) {
+				conflicts.add(Component.translatable(other.getName()).getString());
+			}
+		}
+		if (conflicts.isEmpty()) {
+			return "Kein Konflikt • Unterstützt Tastatur & Maus";
+		}
+		return "Konflikt mit: " + String.join(", ", conflicts);
 	}
 }

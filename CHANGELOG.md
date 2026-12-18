@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.3] - 2026-12-18
+
+### Hinzugefügt
+- **Maus-Sperre (`MouseLockManager` + `MouseHandlerMixin`):** Sperrt im Spiel auf Hotkey-Druck ungewollte Kamerabewegungen, gibt den Mauszeiger beim Öffnen beliebiger Menüs sofort wieder frei und lässt sich jederzeit per `ESC` oder Hotkey beenden.
+- **Kategorie `Controls / Tasten` (Alle Keybinds unbelegt):** Alle 8 Mod-Keybindings (Hauptmenü, HUD Toggle, HUD-Editor, Schnellmenü, Item-Schutz, Maus sperren, Session starten/beenden) starten standardmäßig unbelegt (`Unbound`) und sind direkt im Mod-Menü auf Tastatur- und Maustasten inklusive Konflikterkennung konfigurierbar.
+- **Eigener Bereich `XP & Skills`:** Kompaktes Session-Dashboard mit verfolgtem Skill, aktuellem XP-Stand, Session-XP, dynamischer `XP/h`, vergangener Session-Zeit, letztem XP-Ereignis, Session-Status und direkter Steuerung + XP-HUD-Schalter.
+- **Automatisches `/pet equip Enderdrache` nach `/home` (`HomePetAutoEquipManager`):** Wartet über Paket- & Positions-/Dimensionsprüfung auf den echten Abschluss des `/home`-Teleports auf Veylor, überspringt den Befehl falls der Enderdrache bereits ausgerüstet ist und reagiert sauber auf Fehlermeldungen ohne Schleifen.
+
+### Behoben & Verbessert
+- **Mines-Trash statt Mines-Truhe (`MinesAutoDepositManager`, `MinesDepositRules`):** Verschiebt `Cobblestone`, `Deepslate` und `Tuff` ausschließlich beim Erkennen des serverseitigen Trash-/Mülleimer-Menüs und fasst keine Mines-Truhen oder andere Container mehr an.
+- **Farming-Rate erst nach 100.000 Coins & Lobby-Ausschluss (`FarmingSessionTracker`, `LiveGameDataTracker`, `EconomyProfitWidget`):** Entfernt die fehlerhafte Scoreboard-Kontostand-Delta-Übernahme beim Lobby-Beitritt und berechnet `Coins/h` strikt erst nach Erreichen der anpassbaren `100.000`-Coins-Schwelle aus real gefarmten, im Market verkaufbaren Items (inkl. Anrechnung dieser ersten 100k auf die aktive Farming-Zeit).
+- **Verbesserte Pet-Erkennung (`PetTracker`, `PetEntityScanner`, `ContainerScreenScraper`):** Erkennt zusätzlich Pet-Typ, -Namen, -Seltenheit und Passagier-/Hologramm-Entities (z. B. `Iron Golem – Level 9`) und filtert feindliche Mobs/NPCs sowie fremde Pets noch strenger heraus.
+
 ## [1.0.2] - 2026-12-18
 
 ### Hinzugefügt

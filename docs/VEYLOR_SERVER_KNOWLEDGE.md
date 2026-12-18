@@ -38,7 +38,9 @@ Legende:
 - **[Bestätigt]** `/bazaar` — Spieler-Basar (Kauf- & Verkaufsaufträge).
 - **[Bestätigt]** `/ah` — Auktionshaus (Spieler-Auktionen).
 - **[Bestätigt]** `/itemwert` — Durchschnittlicher Itemwert aus Handelsdaten (nur für allgemeine Bewertung / Inventory Value, **nicht** als Veylor-Market-Verkaufspreis).
-- **[Bestätigt]** `/mines` — Öffnet/nutzt den Mines-Bereich inkl. Einlagerungstruhe für `Cobblestone`, `Deepslate` und `Tuff` sowie Coin-Belohnungen beim Mining/Verkauf.
+- **[Bestätigt]** `/mines` — Öffnet/nutzt den Mines-Bereich inkl. Coin-Belohnungen beim Mining/Verkauf. Überflüssige Mine-Blöcke (`Cobblestone`, `Deepslate`, `Tuff`) sollen automatisch in den serverseitigen **Trash / Mülleimer** (statt in die Mines-Truhe) verschoben werden.
+- **[Bestätigt]** `/pet equip <Name>` — Rüstet direkt ein benanntes Pet aus (z. B. `/pet equip Enderdrache`).
+- **[Bestätigt]** `/home` — Teleportiert zum Home/Insel-Punkt (danach soll optional automatisch `/pet equip Enderdrache` erfolgen, sobald der Teleport abgeschlossen ist).
 - **[Bestätigt]** `/skills` — Skill-Übersichtsmenü.
 - **[Bestätigt]** Insel-Befehle:
   - `/is` — Insel-Hauptmenü
@@ -59,13 +61,16 @@ Legende:
 - **[Bestätigt]** Für **Farming Coins/h** dürfen ausschließlich Items berücksichtigt werden, die tatsächlich im Veylor **Market** verkaufbar sind — unter Nutzung ihres realen Spieler-Verkaufspreises (`marketSellPrice`). Keine Ankaufpreise, keine Player-Trades, keine beliebigen AH-Preise.
 - **[Bestätigt]** **Inventory Value** (über `ItemVariantHelper` + `PriceCache.find` + `getPreferredUnitPrice()`) funktioniert zuverlässig und darf nicht durch Farming-Änderungen beschädigt werden.
 - **[Bestätigt]** Eine einzelne isolierte Coin- oder Inventaränderung darf keine dauerhafte Farming-Rate aktivieren; bleiben Coins/Items ~2–3 Minuten unverändert, pausiert die Farming-Rate.
+- **[Bestätigt]** **Lobby- & Kontostand-Ausschluss:** Vorhandenes Spielergeld beim Joinen sowie Aufenthalte in der **Lobby** dürfen niemals als Farming-Einkommen oder Coins/h gezählt werden.
+- **[Bestätigt]** **100.000-Coins-Schwelle:** Die Farming-Rate bleibt inaktiv/verborgen, bis mindestens **100.000 Coins** (konfigurierbar) an nachweisbarem Market-Verkaufswert durch real gefarmte, verkaufbare Items erreicht wurden. Danach fließen auch diese ersten `>= 100.000` Coins vollständig in die Berechnung über die aktive Farming-Zeit ein.
 - **[Vermutung / Offen]** Exakte HTML-/Lore-Feldbezeichnungen einzelner `/market`-Items (z. B. `Verkaufspreis:` vs. `Rechtsklick zum Verkaufen:` vs. `Erlös:`) werden über `LorePriceParser` flexibel abgedeckt und sollten bei neuen Item-Typen mit `/vs` Cache-Browser verifiziert werden.
 
 ---
 
-## 5. Mines-Mechanik
+## 5. Mines- & Trash-Mechanik
 
-- **[Bestätigt]** `/mines` ermöglicht das automatische Einlagern von **Cobblestone**, **Deepslate** und **Tuff** in die Mines-Truhe; `MinesAutoDepositManager` + Coin-Erkennung funktionieren zuverlässig und müssen beim Session-/Farming-Tracking kompatibel bleiben (Einlagerungen in Truhen dürfen nicht als Item-Verlust/Farmfehler stören).
+- **[Bestätigt]** Bei `/mines` und passender Serveroberfläche sollen ausschließlich **`Cobblestone`**, **`Deepslate`** und **`Tuff`** automatisch in den **serverseitigen Trash / Mülleimer** verschoben werden (nicht mehr in die Mines-Truhe), sobald eindeutig das Trash-Menü geöffnet ist. Ist kein Trash-Menü aktiv, wird nichts fallengelassen oder gelöscht.
+- **[Bestätigt]** Die bestehende Coins-Erkennung in den Mines bleibt erhalten und arbeitet mit dem Session-/Farming-System zusammen.
 
 ---
 
@@ -107,14 +112,16 @@ Legende:
 
 ## 7. Pets auf Veylor
 
-- **[Bestätigt]** Aktive Pets fliegen auf Veylor normalerweise hinter dem Spieler her (Beispiel: `Skelett` auf `Level 9`).
-- **[Beobachtet / Teilweise verifiziert]** Pet-Informationen können über sichtbare Begleiter-Entities/Hologramme (`ArmorStand`, `Display.TextDisplay`, `OwnableEntity`), `/pets`-Menüs, BossBars (`BossBarClassifier.BarKind.PET`) und Chat-Meldungen (`beschworen` / `ausgerüstet`) erfasst werden.
+- **[Bestätigt]** Aktive Pets fliegen auf Veylor normalerweise hinter dem Spieler her (bestätigte Beispiele: **`Iron Golem` auf `Level 9`**, **`Skelett` auf `Level 9`**, **`Enderdrache`**).
+- **[Bestätigt]** Bekannter Pet-Ausrüstbefehl: **`/pet equip Enderdrache`** (und allgemein `/pet equip <PetName>`).
+- **[Beobachtet / Teilweise verifiziert]** Pet-Informationen (Typ, Level, Name, Seltenheit, Besitzerzuordnung) können über sichtbare Begleiter-Entities/Hologramme (`ArmorStand`, `Display.TextDisplay`, `OwnableEntity`), `/pets`-Menüs, BossBars (`BossBarClassifier.BarKind.PET`) und Chat-Meldungen (`beschworen` / `ausgerüstet`) erfasst werden.
 - **[Bestätigt]** Normale Mobs (mit HP-Balken) und Pets fremder Spieler dürfen nicht fälschlich als eigenes Pet angezeigt werden; bei Unsicherheit wird kein Pet gemeldet.
 
 ---
 
-## 8. Session- & XP-System
+## 8. Session-, XP- & Steuerungssystem
 
 - **[Bestätigt]** `XP/h` muss auf exakt gemessenen vergangenen Sekunden basieren:
   `XP pro Stunde = erhaltene XP / tatsächlich vergangene Sekunden × 3600` (keine künstlichen Fix-Zeitkonstanten).
 - **[Bestätigt]** Inaktivitäts-Timeout für Sessions: **5 Minuten (`300 s`)** ohne neue XP beendet die Session automatisch; manuelles Starten und Beenden über das Mod-Menü setzen Zähler und Startzeit sauber zurück.
+- **[Bestätigt]** Alle Mod-Keybinds starten standardmäßig **unbelegt (`Unbound`)**, lassen sich im Mod-Menü unter **Controls / Tastaturbelegung** frei auf Tastatur- oder Maustasten (inkl. Konfliktprüfung & **Mouse Lock** mit Escape-Freigabe) konfigurieren.

@@ -19,21 +19,27 @@ class MinesDepositRulesTest {
 	}
 
 	@Test
-	void detectsOnlyMinesDepositChestsAndRejectsForeignContainers() {
-		assertTrue(MinesDepositRules.isMinesDepositTitle("mines einlagerung", false));
-		assertTrue(MinesDepositRules.isMinesDepositTitle("mine lager", false));
-		assertTrue(MinesDepositRules.isMinesDepositTitle("steinbruch truhe", false));
-		assertTrue(MinesDepositRules.isMinesDepositTitle("lager", true));
-		assertTrue(MinesDepositRules.isMinesDepositTitle("mines", true));
+	void detectsOnlyTrashMenusAndRejectsMinesChestsAndForeignContainers() {
+		assertTrue(MinesDepositRules.isTrashMenuTitle("mülleimer"));
+		assertTrue(MinesDepositRules.isTrashMenuTitle("server trash"));
+		assertTrue(MinesDepositRules.isTrashMenuTitle("mines mülleimer"));
+		assertTrue(MinesDepositRules.isTrashMenuTitle("abfall"));
+		assertTrue(MinesDepositRules.isTrashMenuTitle("bin"));
 
-		// Ohne /mines kein blindes Auslösen in generischem "lager"
-		assertFalse(MinesDepositRules.isMinesDepositTitle("lager", false));
-		// Niemals Basar/AH/Enderchest/Rucksack/Shop anfassen
-		assertFalse(MinesDepositRules.isMinesDepositTitle("basar", true));
-		assertFalse(MinesDepositRules.isMinesDepositTitle("endertruhe", true));
-		assertFalse(MinesDepositRules.isMinesDepositTitle("rucksack", true));
-		assertFalse(MinesDepositRules.isMinesDepositTitle("auktionshaus", true));
-		assertFalse(MinesDepositRules.isMinesDepositTitle("mines shop", true));
-		assertFalse(MinesDepositRules.isMinesDepositTitle("truhe", false));
+		// Mines-Truhen, Lager, Basar, AH, Enderchest und Rucksack dürfen NIEMALS als Trash erkannt werden
+		assertFalse(MinesDepositRules.isTrashMenuTitle("mines einlagerung"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("mine lager"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("steinbruch truhe"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("lager"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("mines"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("basar"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("endertruhe"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("rucksack"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("auktionshaus"));
+		assertFalse(MinesDepositRules.isTrashMenuTitle("combiner"));
+
+		assertTrue(MinesDepositRules.isTrashUiControlLabel("bestätigen"));
+		assertTrue(MinesDepositRules.isTrashUiControlLabel("mülleimer leeren"));
+		assertFalse(MinesDepositRules.isTrashUiControlLabel("cobblestone"));
 	}
 }

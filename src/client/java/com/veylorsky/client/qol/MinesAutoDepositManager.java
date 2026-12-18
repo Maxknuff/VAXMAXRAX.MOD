@@ -19,45 +19,45 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Automatisches Einlagern von {@code Cobblestone}, {@code Deepslate} und {@code Tuff}
- * beim Öffnen des Veylor-Mines-Einlagerungsmenüs / der Mines-Truhe.
+ * Automatisches Verschieben von {@code Cobblestone}, {@code Deepslate} und {@code Tuff}
+ * in das serverseitige Veylor-Trash-/Mülleimer-Menü (statt in die Mines-Truhe).
  *
  * Sicherheitsregeln:
- * - Prüft streng auf ein echtes Truhen-Menü ({@link ChestMenu}) mit eindeutigem Mines-Einlagerungs-Titel
- *   (oder explizit nach {@code /mines} geöffneter Mines-Speichertruhe).
- * - Verschiebt niemals in fremde Kisten, Shops, Endertruhen, Backpacks oder Auktionsmenüs.
+ * - Prüft streng auf ein echtes Trash-/Mülleimer-Container-Menü anhand des Fenstertitels
+ *   ({@link MinesDepositRules#isTrashMenuTitle(String)}). Mines-Truhen, Lager, Shops, Basare,
+ *   Auktionen, Endertruhen und Rucksäcke werden niemals angefasst.
  * - Verschiebt ausschließlich reine {@link Items#COBBLESTONE}, {@link Items#DEEPSLATE} und {@link Items#TUFF}
  *   (ohne Custom-Namen und nicht per Item-Schutz gesperrt).
- * - Prüft vorab freie Kapazität in der Truhe (leere Slots oder vorhandene passende Stapel < MaxStackSize).
- * - Nutzt reguläre Minecraft-{@link ContainerInput#QUICK_MOVE}-Pakete gedrosselt, um Itemverlust oder Duplizierung auszuschließen.
+ * - Lässt niemals Items auf den Boden fallen und löscht nichts clientseitig.
+ * - Prüft freie Trash-Slot-Kapazität (leere Slots bzw. teilgefüllte Stapel ohne UI-Steuerbuttons)
+ *   und verhindert doppelte Klicks auf unveränderte Slots.
  */
 public final class MinesAutoDepositManager {
 	private static final MinesAutoDepositManager INSTANCE = new MinesAutoDepositManager();
-	private static final long MINES_COMMAND_WINDOW_MS = 90_000L;
 
-	private long lastMinesCommandMs = 0L;
 	private int activeContainerId = -1;
 	private boolean sessionFinished = false;
 	private int tickDelay = 0;
 	private int movedStacksThisSession = 0;
 	private int movedItemsThisSession = 0;
 
+	private int lastAttemptedSlotIndex = -1;
+	private int lastAttemptedStackCount = -1;
+	private int sameSlotWaitTicks = 0;
+	private final Set<Integer> blockedOrSyncedSlots = new HashSet<>();
+
 	public static MinesAutoDepositManager getInstance() {
 		return INSTANCE;
 	}
 
 	public void onCommandSent(String command) {
-		if (command == null || command.isBlank()) {
-			return;
-		}
-		String clean = command.trim().toLowerCase(Locale.ROOT);
-		if (clean.equals("mines") || clean.startsWith("mines ") || clean.equals("mine") || clean.startsWith("mine ")) {
-			this.lastMinesCommandMs = System.currentTimeMillis();
-		}
+		// /mines selbst löst keine Einlagerung in Truhen mehr aus; Trash wird streng über die geöffnete Trash-GUI erkannt.
 	}
 
 	public void onScreenOpened(AbstractContainerScreen<?> screen) {
@@ -66,20 +66,28 @@ public final class MinesAutoDepositManager {
 		}
 		this.activeContainerId = screen.getMenu().containerId;
 		this.sessionFinished = false;
-		this.tickDelay = 3; // Kurz warten, bis Container-Inhalt vom Server vollständig synchronisiert ist
+		this.tickDelay = 4; // Kurz warten, bis Container-Inhalt vom Server vollständig synchronisiert ist
 		this.movedStacksThisSession = 0;
 		this.movedItemsThisSession = 0;
+		this.lastAttemptedSlotIndex = -1;
+		this.lastAttemptedStackCount = -1;
+		this.sameSlotWaitTicks = 0;
+		this.blockedOrSyncedSlots.clear();
 	}
 
 	public void onScreenClosed() {
 		this.activeContainerId = -1;
 		this.sessionFinished = false;
 		this.tickDelay = 0;
+		this.lastAttemptedSlotIndex = -1;
+		this.lastAttemptedStackCount = -1;
+		this.sameSlotWaitTicks = 0;
+		this.blockedOrSyncedSlots.clear();
 	}
 
 	public void onContainerTick(Minecraft mc, AbstractContainerScreen<?> screen) {
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		if (!cfg.modEnabled || !cfg.minesAutoDepositEnabled) {
+		if (!cfg.modEnabled || !cfg.minesAutoTrashEnabled) {
 			return;
 		}
 		if (!VeylorServerDetector.getInstance().areServerFeaturesActive()) {
@@ -98,8 +106,7 @@ public final class MinesAutoDepositManager {
 		}
 
 		String title = GermanNumberParser.normalizeStyledUnicode(screen.getTitle().getString()).toLowerCase(Locale.ROOT);
-		boolean recentMinesCmd = (System.currentTimeMillis() - lastMinesCommandMs) <= MINES_COMMAND_WINDOW_MS;
-		if (!isValidMinesDepositChest(title, recentMinesCmd, chestMenu)) {
+		if (!isValidTrashMenu(title, chestMenu)) {
 			sessionFinished = true;
 			return;
 		}
@@ -109,9 +116,8 @@ public final class MinesAutoDepositManager {
 			return;
 		}
 
-		// Nächsten passenden Inventar-Slot suchen, der noch Platz in der Truhe hat
 		int containerSlotCount = chestMenu.getRowCount() * 9;
-		Slot nextSource = findNextDepositableSlot(chestMenu, containerSlotCount);
+		Slot nextSource = findNextTrashableSlot(chestMenu, containerSlotCount);
 		if (nextSource == null) {
 			finishSession(mc);
 			return;
@@ -119,65 +125,99 @@ public final class MinesAutoDepositManager {
 
 		ItemStack stack = nextSource.getItem();
 		int countBefore = stack.getCount();
+
+		// Doppelklicks vermeiden, falls der vorherige Shift-Klick noch nicht vom Server bestätigt wurde
+		if (nextSource.index == lastAttemptedSlotIndex && countBefore == lastAttemptedStackCount) {
+			sameSlotWaitTicks++;
+			if (sameSlotWaitTicks < 4) {
+				return;
+			}
+			// Server akzeptiert diesen Slot/Trash gerade nicht -> Slot überspringen statt endlos zu klicken
+			blockedOrSyncedSlots.add(nextSource.index);
+			lastAttemptedSlotIndex = -1;
+			lastAttemptedStackCount = -1;
+			sameSlotWaitTicks = 0;
+			return;
+		}
+
+		lastAttemptedSlotIndex = nextSource.index;
+		lastAttemptedStackCount = countBefore;
+		sameSlotWaitTicks = 0;
+
 		mc.gameMode.handleContainerInput(chestMenu.containerId, nextSource.index, 0, ContainerInput.QUICK_MOVE, mc.player);
 		movedStacksThisSession++;
 		movedItemsThisSession += countBefore;
-		tickDelay = 2; // 2 Ticks Pause pro Stack für saubere Server-Synchronisierung
+		tickDelay = 2; // 2 Ticks Abstand zwischen Stacks für saubere Server-Synchronisierung
 	}
 
 	private void finishSession(Minecraft mc) {
 		sessionFinished = true;
 		if (movedStacksThisSession > 0 && mc.player != null) {
-			mc.player.sendOverlayMessage(Component.literal("§b[VeylorSky] §aMines-Einlagerung: §f"
-				+ movedItemsThisSession + " Blöcke (" + movedStacksThisSession + " Stacks) eingelagert")
+			mc.player.sendOverlayMessage(Component.literal("§b[VeylorSky] §aMines-Trash: §f"
+				+ movedItemsThisSession + " Blöcke (" + movedStacksThisSession + " Stacks) in Trash verschoben")
 				.withStyle(ChatFormatting.GREEN));
 		}
 	}
 
-	private static Slot findNextDepositableSlot(ChestMenu menu, int containerSlotCount) {
+	private Slot findNextTrashableSlot(ChestMenu menu, int containerSlotCount) {
 		List<Slot> slots = menu.slots;
 		for (int i = containerSlotCount; i < slots.size(); i++) {
 			Slot invSlot = slots.get(i);
+			if (blockedOrSyncedSlots.contains(invSlot.index)) {
+				continue;
+			}
 			if (!(invSlot.container instanceof Inventory) || !invSlot.hasItem()) {
 				continue;
 			}
 			ItemStack invStack = invSlot.getItem();
-			if (!isAllowedMinesDepositBlock(invStack) || ItemLockManager.isLocked(invStack)) {
+			if (!isAllowedMinesTrashBlock(invStack) || ItemLockManager.isLocked(invStack)) {
 				continue;
 			}
-			if (hasChestCapacityFor(slots, containerSlotCount, invStack)) {
+			if (hasTrashCapacityFor(slots, containerSlotCount, invStack)) {
 				return invSlot;
 			}
 		}
 		return null;
 	}
 
-	public static boolean hasChestCapacityFor(List<Slot> slots, int containerSlotCount, ItemStack candidate) {
+	public static boolean hasTrashCapacityFor(List<Slot> slots, int containerSlotCount, ItemStack candidate) {
 		if (candidate == null || candidate.isEmpty()) {
 			return false;
 		}
 		int maxSlots = Math.min(containerSlotCount, slots.size());
 		for (int i = 0; i < maxSlots; i++) {
-			Slot chestSlot = slots.get(i);
-			if (chestSlot.container instanceof Inventory) {
+			Slot containerSlot = slots.get(i);
+			if (containerSlot.container instanceof Inventory) {
 				continue;
 			}
-			ItemStack existing = chestSlot.getItem();
+			ItemStack existing = containerSlot.getItem();
 			if (existing.isEmpty()) {
 				return true;
 			}
+			if (isProtectedUiControlStack(existing)) {
+				continue;
+			}
 			if (ItemStack.isSameItemSameComponents(existing, candidate)
-				&& existing.getCount() < Math.min(existing.getMaxStackSize(), chestSlot.getMaxStackSize(candidate))) {
+				&& existing.getCount() < Math.min(existing.getMaxStackSize(), containerSlot.getMaxStackSize(candidate))) {
 				return true;
 			}
 		}
 		return false;
 	}
 
+	private static boolean isProtectedUiControlStack(ItemStack stack) {
+		Component customName = stack.get(DataComponents.CUSTOM_NAME);
+		if (customName == null) {
+			return false;
+		}
+		String lower = GermanNumberParser.normalizeStyledUnicode(customName.getString()).toLowerCase(Locale.ROOT);
+		return MinesDepositRules.isTrashUiControlLabel(lower);
+	}
+
 	/**
 	 * Erlaubt ausschließlich regulären Cobblestone, Deepslate und Tuff (keine Custom-Menüitems).
 	 */
-	public static boolean isAllowedMinesDepositBlock(ItemStack stack) {
+	public static boolean isAllowedMinesTrashBlock(ItemStack stack) {
 		if (stack == null || stack.isEmpty()) {
 			return false;
 		}
@@ -185,30 +225,23 @@ public final class MinesAutoDepositManager {
 		if (item != Items.COBBLESTONE && item != Items.DEEPSLATE && item != Items.TUFF) {
 			return false;
 		}
-		// Keine umbenannten Spezialitems oder UI-Platzhalter verschieben
 		return stack.get(DataComponents.CUSTOM_NAME) == null;
 	}
 
 	/**
-	 * Strenge Erkennung der Mines-Einlagerungstruhe anhand des Fenstertitels und Inhalts.
+	 * Strenge Erkennung der serverseitigen Trash-/Mülleimer-Oberfläche anhand des Fenstertitels und Inhalts.
 	 */
-	public static boolean isValidMinesDepositChest(String normalizedLowerTitle, boolean recentMinesCommand, ChestMenu menu) {
-		if (!isMinesDepositTitle(normalizedLowerTitle, recentMinesCommand)) {
+	public static boolean isValidTrashMenu(String normalizedLowerTitle, ChestMenu menu) {
+		if (!MinesDepositRules.isTrashMenuTitle(normalizedLowerTitle)) {
 			return false;
 		}
-		// Prüfe, ob die Truhe wirklich Speicher-Slots hat (leere Slots oder Cobble/Deepslate/Tuff),
-		// und nicht komplett mit UI-Menü-Items (Glasscheiben etc.) gefüllt ist
 		int containerSlotCount = Math.min(menu.getRowCount() * 9, menu.slots.size());
 		for (int i = 0; i < containerSlotCount; i++) {
 			ItemStack s = menu.slots.get(i).getItem();
-			if (s.isEmpty() || isAllowedMinesDepositBlock(s)) {
+			if (s.isEmpty() || isAllowedMinesTrashBlock(s)) {
 				return true;
 			}
 		}
 		return false;
-	}
-
-	public static boolean isMinesDepositTitle(String normalizedLowerTitle, boolean recentMinesCommand) {
-		return MinesDepositRules.isMinesDepositTitle(normalizedLowerTitle, recentMinesCommand);
 	}
 }

@@ -8,6 +8,7 @@ import com.veylorsky.util.GermanNumberParser;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
@@ -30,6 +31,7 @@ public final class ChatEnhancer {
 	public void register() {
 		ClientSendMessageEvents.COMMAND.register(command -> {
 			MinesAutoDepositManager.getInstance().onCommandSent(command);
+			HomePetAutoEquipManager.getInstance().onCommandSent(command, Minecraft.getInstance());
 		});
 
 		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
@@ -37,6 +39,9 @@ public final class ChatEnhancer {
 				return true;
 			}
 			LiveGameDataTracker.getInstance().onSystemGameMessage(message);
+			if (message != null) {
+				HomePetAutoEquipManager.getInstance().onSystemMessage(message.getString());
+			}
 			return shouldAllowMessage(message);
 		});
 

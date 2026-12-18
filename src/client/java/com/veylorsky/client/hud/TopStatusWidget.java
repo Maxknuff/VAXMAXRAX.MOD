@@ -101,7 +101,7 @@ public final class TopStatusWidget implements HudWidget {
 		}
 
 		if (verifiedPet != null) {
-			String petLine = "Aktuelles Pet: " + verifiedPet.formatDisplay();
+			String petLine = "Aktuelles Pet: " + verifiedPet.formatDetailedDisplay();
 			g.text(font, font.plainSubstrByWidth(petLine, getBaseWidth() - 16), 8, y, UiTheme.GOLD, false);
 			y += 14;
 		} else if (pet != null) {

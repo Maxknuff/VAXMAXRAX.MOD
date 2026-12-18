@@ -1,8 +1,11 @@
 package com.veylorsky.client.mixin;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
+import com.veylorsky.client.qol.HomePetAutoEquipManager;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundResetScorePacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetDisplayObjectivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetObjectivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
@@ -41,5 +44,15 @@ public class ClientPacketListenerMixin {
 	@Inject(method = "handleSetPlayerTeamPacket", at = @At("RETURN"))
 	private void veylorsky$onSetTeam(ClientboundSetPlayerTeamPacket packet, CallbackInfo ci) {
 		LiveGameDataTracker.getInstance().onScoreboardPacketUpdated("Team:" + packet.getName());
+	}
+
+	@Inject(method = "handleMovePlayer", at = @At("RETURN"))
+	private void veylorsky$onMovePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+		HomePetAutoEquipManager.getInstance().onTeleportPacketReceived();
+	}
+
+	@Inject(method = "handleRespawn", at = @At("RETURN"))
+	private void veylorsky$onRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
+		HomePetAutoEquipManager.getInstance().onTeleportPacketReceived();
 	}
 }

@@ -4,8 +4,11 @@ import com.veylorsky.VeylorSkyMod;
 import com.veylorsky.client.economy.ItemVariantHelper;
 import com.veylorsky.client.mixin.BossHealthOverlayAccessor;
 import com.veylorsky.client.mixin.PlayerTabOverlayAccessor;
+import com.veylorsky.client.qol.HomePetAutoEquipManager;
+import com.veylorsky.client.qol.MouseLockManager;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.ModConfig;
+import com.veylorsky.core.ServerMode;
 import com.veylorsky.economy.FarmingSessionTracker;
 import com.veylorsky.economy.PriceCache;
 import com.veylorsky.economy.PriceEntry;
@@ -130,13 +133,14 @@ public final class LiveGameDataTracker {
 	private double inventoryRealValue = 0.0;
 	private int inventoryPricedItemsCount = 0;
 
-	// Farming-Inventar-Delta & Coin-Delta (für echte Market-Verkaufspreis-Rate)
+	// Farming-Inventar-Delta (strikt ohne Kontostand-/Lobby-Fehler)
 	private final Map<String, Integer> lastInventoryCounts = new HashMap<>();
 	private final Map<String, String[]> lastInventoryMeta = new HashMap<>();
 	private boolean inventoryBaselineReady = false;
 	private boolean wasContainerScreenOpen = false;
-	private Double previousScoreboardCoins = null;
-	private long lastDirectCoinEventMs = 0L;
+	private ServerMode previousServerMode = ServerMode.OFFLINE;
+	private String previousDimensionId = "";
+	private long farmingGraceUntilMs = 0L;
 
 	// Duplikat-Schutz für ActionBar-Pakete & Pet-Scanner
 	private String lastActionBarRaw = "";
@@ -168,9 +172,11 @@ public final class LiveGameDataTracker {
 	}
 
 	public void onClientTick(Minecraft mc) {
+		MouseLockManager.getInstance().onClientTick(mc);
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
+		HomePetAutoEquipManager.getInstance().onClientTick(mc, petScanner);
 		tickCounter++;
 		if (scoreboardDirty || tickCounter % 5 == 0) {
 			readScoreboard(mc);
@@ -262,11 +268,14 @@ public final class LiveGameDataTracker {
 		lastInventoryMeta.clear();
 		inventoryBaselineReady = false;
 		wasContainerScreenOpen = false;
-		previousScoreboardCoins = null;
-		lastDirectCoinEventMs = 0L;
+		previousServerMode = ServerMode.OFFLINE;
+		previousDimensionId = "";
+		farmingGraceUntilMs = 0L;
 		lastActionBarRaw = "";
 		lastActionBarRawMs = 0L;
 		petScanner.reset();
+		HomePetAutoEquipManager.getInstance().reset();
+		MouseLockManager.getInstance().unlock(Minecraft.getInstance(), true);
 		PetTracker.getInstance().clear();
 		IslandLevelCalculator.getInstance().reset();
 		SessionManager.getInstance().resetAll();
@@ -329,10 +338,6 @@ public final class LiveGameDataTracker {
 		}
 		if (serverActive && cfg.profitTrackerEnabled && parsed.coinGain() != null && parsed.coinGain() > 0) {
 			ProfitTracker.getInstance().recordIncome(parsed.coinGain(), parsed.coinSource(), GermanNumberParser.stripFormatting(raw));
-			if (cfg.farmingRateEnabled) {
-				FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(parsed.coinGain(), now);
-				lastDirectCoinEventMs = now;
-			}
 		}
 	}
 
@@ -409,11 +414,6 @@ public final class LiveGameDataTracker {
 			case COIN_INCOME -> {
 				if (cfg.profitTrackerEnabled && event.amount() != null) {
 					ProfitTracker.getInstance().recordIncome(event.amount(), event.subject(), event.detail());
-					String srcLower = event.subject() == null ? "" : event.subject().toLowerCase(Locale.ROOT);
-					if (cfg.farmingRateEnabled && !srcLower.contains("auktion") && !srcLower.contains("trade") && !srcLower.contains("handel")) {
-						FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(event.amount(), System.currentTimeMillis());
-						lastDirectCoinEventMs = System.currentTimeMillis();
-					}
 				}
 			}
 			case COIN_EXPENSE -> {
@@ -797,17 +797,36 @@ public final class LiveGameDataTracker {
 
 	private void trackFarmingAndCoinDeltas(Minecraft mc, long now) {
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		if (!cfg.farmingRateEnabled || !VeylorServerDetector.getInstance().areServerFeaturesActive() || mc.player == null) {
+		if (!cfg.farmingRateEnabled || mc.player == null || mc.level == null) {
 			return;
 		}
+		ServerMode mode = VeylorServerDetector.getInstance().getCurrentMode();
+		String dimId = mc.level.dimension().toString();
+		boolean inSkyBlockFarmEnv = mode == ServerMode.VEYLOR_SKYBLOCK || (mode == ServerMode.VEYLOR_DUNGEON && cfg.allowAllVeylorSubmodes);
+
+		// Lobby oder andere Nicht-SkyBlock-Modi vollständig aus der Farming-Berechnung ausschließen
+		if (mode != previousServerMode || !dimId.equals(previousDimensionId)) {
+			previousServerMode = mode;
+			previousDimensionId = dimId;
+			inventoryBaselineReady = false;
+			farmingGraceUntilMs = now + 2_500L;
+			if (!inSkyBlockFarmEnv) {
+				lastInventoryCounts.clear();
+				lastInventoryMeta.clear();
+				return;
+			}
+		}
+
+		if (!inSkyBlockFarmEnv || now < farmingGraceUntilMs) {
+			snapshotInventoryForFarming(mc, true);
+			return;
+		}
+
 		boolean inContainer = mc.gui != null && mc.gui.screen() instanceof AbstractContainerScreen<?>;
 		if (inContainer) {
-			// Beim Öffnen von Truhen/Basar/Mines-Lager nur Basis-Snapshot aktualisieren, niemals Auslagerungen als Farming werten
+			// Beim Öffnen von Truhen/Trash/Basar nur Baseline aktualisieren, niemals Aus-/Einlagerungen als Farming werten
 			wasContainerScreenOpen = true;
 			snapshotInventoryForFarming(mc, true);
-			if (scoreboardData.coins() != null) {
-				previousScoreboardCoins = scoreboardData.coins();
-			}
 			return;
 		}
 		if (!inventoryBaselineReady || wasContainerScreenOpen) {
@@ -815,20 +834,6 @@ public final class LiveGameDataTracker {
 			snapshotInventoryForFarming(mc, true);
 		} else {
 			snapshotInventoryForFarming(mc, false);
-			// Prüfe Zugewinne gegenüber aktuellem Inventory-Snapshot (in snapshotInventoryForFarming bereits berechnet)
-		}
-
-		Double curCoins = scoreboardData.coins();
-		if (curCoins != null) {
-			if (previousScoreboardCoins != null) {
-				double delta = curCoins - previousScoreboardCoins;
-				// Plausible einzelne Abbau-/Farming-Belohnung ohne gerade verarbeitetes Chat/ActionBar-Duplikat
-				if (delta > 0.01 && delta < 5_000_000.0 && (now - lastDirectCoinEventMs) > 1_500L) {
-					FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(delta, now);
-					ProfitTracker.getInstance().recordIncome(delta, "Farming/Mines", "Scoreboard-Zugewinn");
-				}
-			}
-			previousScoreboardCoins = curCoins;
 		}
 	}
 

@@ -9,7 +9,8 @@
 		"MultiPlayerGameModeMixin",
 		"HudMixin",
 		"ClientPacketListenerMixin",
-		"FontAccessor"
+		"FontAccessor",
+		"MouseHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

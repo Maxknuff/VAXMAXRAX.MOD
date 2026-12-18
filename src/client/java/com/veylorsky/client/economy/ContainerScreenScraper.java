@@ -136,32 +136,42 @@ public final class ContainerScreenScraper {
 
 	private void scrapePetItem(String displayName, List<String> lines) {
 		boolean equipped = false;
+		String rarity = PetTracker.extractRarityFromText(displayName);
+		String detectedType = PetTracker.detectKnownType(displayName);
 		for (String line : lines) {
-			String lower = GermanNumberParser.normalizeStyledUnicode(line).toLowerCase(Locale.ROOT);
+			String normLine = GermanNumberParser.normalizeStyledUnicode(line);
+			String lower = normLine.toLowerCase(Locale.ROOT);
+			if (rarity.isEmpty()) {
+				rarity = PetTracker.extractRarityFromText(normLine);
+			}
+			if (detectedType.isEmpty()) {
+				detectedType = PetTracker.detectKnownType(normLine);
+			}
 			if (lower.contains("ausgerüstet") || lower.contains("aktiviert")
-				|| lower.contains("bereits beschworen") || lower.contains("klicke zum einpacken")
-				|| lower.contains("klicke zum entfernen")) {
+				|| lower.contains("bereits beschworen") || lower.contains("aktuell aktiv")
+				|| lower.contains("klicke zum einpacken") || lower.contains("klicke zum entfernen")) {
 				equipped = true;
-				break;
 			}
 		}
 		if (!equipped) {
 			return;
 		}
-		PetTracker.PetInfo parsed = PetTracker.parsePetText(displayName, null, "/pets-Menü");
+		PetTracker.PetInfo parsed = PetTracker.parsePetText(displayName, null, "/pets-Menü", rarity);
 		if (parsed == null || parsed.level() == null) {
 			for (String line : lines) {
-				PetTracker.PetInfo lineParsed = PetTracker.parsePetText(line, null, "/pets-Menü");
+				PetTracker.PetInfo lineParsed = PetTracker.parsePetText(line, null, "/pets-Menü", rarity);
 				if (lineParsed != null && lineParsed.level() != null) {
-					parsed = parsed != null
-						? new PetTracker.PetInfo(parsed.name(), lineParsed.level(), "/pets-Menü", System.currentTimeMillis())
-						: lineParsed;
+					String finalName = parsed != null ? parsed.name() : lineParsed.name();
+					String finalType = !detectedType.isEmpty() ? detectedType : (parsed != null ? parsed.type() : lineParsed.type());
+					parsed = new PetTracker.PetInfo(finalType, finalName, lineParsed.level(), rarity, true, "/pets-Menü", System.currentTimeMillis());
 					break;
 				}
 			}
 		}
 		if (parsed != null) {
-			PetTracker.getInstance().updatePet(parsed.name(), parsed.level(), "/pets-Menü");
+			String finalType = !detectedType.isEmpty() ? detectedType : parsed.type();
+			String finalRarity = !rarity.isEmpty() ? rarity : parsed.rarity();
+			PetTracker.getInstance().updatePet(finalType, parsed.name(), parsed.level(), finalRarity, true, "/pets-Menü");
 		}
 	}
 

@@ -5,11 +5,13 @@ package com.veylorsky.economy;
  * im Veylor-Market verkaufbarer Items (`marketSellPrice`) pro aktiver Stunde.
  *
  * Regeln gegen Falschberechnungen:
+ * - Vorhandenes Kontoguthaben, Scoreboard-Deltas beim Joinen und Lobby-Aufenthalte werden niemals gezählt.
  * - Eine einzelne Veränderung aktiviert noch keine Farming-Phase (mind. 2 Signale im Aktivitätsfenster).
- * - Bleiben Items und Coins ~2,5 Minuten (150 Sekunden) unverändert, pausiert die aktive Farming-Zeit,
- *   sodass Leerlaufzeiten niemals als aktive Farming-Rate gerechnet werden.
- * - Verwendet ausschließlich reale Veylor-Market-Spieler-Verkaufspreise (`marketSellPrice`) —
- *   niemals Ankauf-, AH- oder Player-Trade-Preise.
+ * - Die Farming-Rate startet und erscheint erst ab einer kumulierten Farming-Schwelle (Standard: 100.000 Coins),
+ *   rechnet dann aber die gesamten ab Beginn der aktiven Phase gesammelten >= 100.000 Coins auf die
+ *   tatsächlich verstrichene aktive Farming-Zeit ein.
+ * - Bleiben Items ~2,5 Minuten (150 Sekunden) unverändert, pausiert die aktive Farming-Zeit.
+ * - Verwendet ausschließlich reale Veylor-Market-Spieler-Verkaufspreise (`marketSellPrice`).
  */
 public final class FarmingSessionTracker {
 	public enum FarmingState {
@@ -25,6 +27,7 @@ public final class FarmingSessionTracker {
 		}
 	}
 
+	public static final double DEFAULT_ACTIVATION_THRESHOLD_COINS = 100_000.0;
 	public static final long CONFIRMATION_WINDOW_MS = 120_000L; // 2 Minuten für 2. Bestätigung
 	public static final long INACTIVITY_PAUSE_MS = 150_000L;    // 2,5 Minuten Inaktivität -> Pause (2–3 Min Vorgabe)
 
@@ -38,7 +41,6 @@ public final class FarmingSessionTracker {
 	private int signalCount = 0;
 
 	private double marketSellValueGained = 0.0;
-	private double directFarmingCoinGains = 0.0;
 	private int farmedMarketItemsCount = 0;
 	private int farmedTotalItemsCount = 0;
 	private String lastFarmedItemName = "";
@@ -55,7 +57,6 @@ public final class FarmingSessionTracker {
 		this.lastActivityMs = 0L;
 		this.signalCount = 0;
 		this.marketSellValueGained = 0.0;
-		this.directFarmingCoinGains = 0.0;
 		this.farmedMarketItemsCount = 0;
 		this.farmedTotalItemsCount = 0;
 		this.lastFarmedItemName = "";
@@ -63,7 +64,7 @@ public final class FarmingSessionTracker {
 
 	/**
 	 * Registriert ein neu gefarmtes Item (Menge > 0) und bewertet es ausschließlich,
-	 * wenn ein realer Veylor-Market-Verkaufspreis vorliegt.
+	 * wenn ein realer Veylor-Market-Verkaufspreis (`marketSellPrice`) vorliegt.
 	 */
 	public synchronized void recordItemGained(String itemName, int gainedCount, Double verifiedMarketSellPrice, long nowMs) {
 		if (gainedCount <= 0) {
@@ -74,6 +75,7 @@ public final class FarmingSessionTracker {
 			? gainedCount * verifiedMarketSellPrice
 			: 0.0;
 
+		// Nur reale Market-verkaufbare Items oder bestätigte Mining-Item-Zugänge zählen als Farming-Aktivität
 		advanceActivityState(nowMs);
 		this.farmedTotalItemsCount += gainedCount;
 		if (addedValue > 0) {
@@ -83,18 +85,6 @@ public final class FarmingSessionTracker {
 		if (itemName != null && !itemName.isBlank()) {
 			this.lastFarmedItemName = itemName.trim();
 		}
-	}
-
-	/**
-	 * Registriert reale Farming-/Mines-Coin-Einnahmen (keine Player-Trades/AH-Verkäufe).
-	 */
-	public synchronized void recordDirectFarmingCoinGain(double coins, long nowMs) {
-		if (coins <= 0) {
-			return;
-		}
-		tick(nowMs);
-		advanceActivityState(nowMs);
-		this.directFarmingCoinGains += coins;
 	}
 
 	private void advanceActivityState(long nowMs) {
@@ -107,7 +97,6 @@ public final class FarmingSessionTracker {
 			}
 			case AWAITING_ACTIVITY -> {
 				if ((nowMs - firstCandidateSignalMs) > CONFIRMATION_WINDOW_MS) {
-					// Vorheriges Einzelsignal ist abgelaufen -> neu zählen
 					firstCandidateSignalMs = nowMs;
 					lastActivityMs = nowMs;
 					signalCount = 1;
@@ -136,7 +125,6 @@ public final class FarmingSessionTracker {
 	 */
 	public synchronized void tick(long nowMs) {
 		if (state == FarmingState.AWAITING_ACTIVITY && (nowMs - lastActivityMs) > CONFIRMATION_WINDOW_MS) {
-			// Isoliertes Einzelsignal verwerfen
 			state = FarmingState.IDLE;
 			firstCandidateSignalMs = 0L;
 			signalCount = 0;
@@ -152,8 +140,17 @@ public final class FarmingSessionTracker {
 		return state;
 	}
 
+	public synchronized boolean isThresholdReached(double thresholdCoins) {
+		double minVal = Math.max(0.0, thresholdCoins);
+		return marketSellValueGained >= minVal && marketSellValueGained > 0.0;
+	}
+
+	public synchronized boolean isRateDisplayActive(long nowMs, double thresholdCoins) {
+		return getState(nowMs) == FarmingState.ACTIVE && isThresholdReached(thresholdCoins);
+	}
+
 	public synchronized boolean isActivelyCalculating(long nowMs) {
-		return getState(nowMs) == FarmingState.ACTIVE;
+		return isRateDisplayActive(nowMs, DEFAULT_ACTIVATION_THRESHOLD_COINS);
 	}
 
 	public synchronized double getActiveSeconds(long nowMs) {
@@ -165,13 +162,19 @@ public final class FarmingSessionTracker {
 		return Math.max(0.0, totalMs / 1000.0);
 	}
 
+	public synchronized double getMarketSellCoinsPerHour(long nowMs) {
+		return getMarketSellCoinsPerHour(nowMs, DEFAULT_ACTIVATION_THRESHOLD_COINS);
+	}
+
 	/**
 	 * Berechnet die aktive Market-Verkaufswert-Rate (Coins/Stunde).
-	 * Gibt 0 zurück, solange keine aktive Farming-Phase bestätigt wurde oder aktuell pausiert ist.
+	 * Bleibt 0, bis mindestens {@code thresholdCoins} (Standard: 100.000 Coins) an realem
+	 * Market-Verkaufswert gesammelt wurden und Farming aktiv ist. Bei Erreichen der Schwelle
+	 * fließen alle zuvor in dieser Phase gesammelten Coins vollständig in die Rate ein.
 	 */
-	public synchronized double getMarketSellCoinsPerHour(long nowMs) {
+	public synchronized double getMarketSellCoinsPerHour(long nowMs, double thresholdCoins) {
 		tick(nowMs);
-		if (state != FarmingState.ACTIVE || marketSellValueGained <= 0) {
+		if (state != FarmingState.ACTIVE || !isThresholdReached(thresholdCoins)) {
 			return 0.0;
 		}
 		double secs = getActiveSeconds(nowMs);
@@ -181,31 +184,8 @@ public final class FarmingSessionTracker {
 		return (marketSellValueGained / secs) * 3600.0;
 	}
 
-	/**
-	 * Gesamtrate aus Market-Verkaufswert + direkten Farming-/Mines-Coin-Gewinnen pro aktiver Stunde.
-	 */
-	public synchronized double getCombinedFarmingCoinsPerHour(long nowMs) {
-		tick(nowMs);
-		if (state != FarmingState.ACTIVE) {
-			return 0.0;
-		}
-		double totalEarned = marketSellValueGained + directFarmingCoinGains;
-		if (totalEarned <= 0) {
-			return 0.0;
-		}
-		double secs = getActiveSeconds(nowMs);
-		if (secs < 1.0) {
-			return 0.0;
-		}
-		return (totalEarned / secs) * 3600.0;
-	}
-
 	public synchronized double getMarketSellValueGained() {
 		return marketSellValueGained;
-	}
-
-	public synchronized double getDirectFarmingCoinGains() {
-		return directFarmingCoinGains;
 	}
 
 	public synchronized int getFarmedMarketItemsCount() {

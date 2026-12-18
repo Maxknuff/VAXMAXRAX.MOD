@@ -1,0 +1,44 @@
+{
+	"schemaVersion": 1,
+	"id": "veylorsky",
+	"version": "${version}",
+	"name": "Veylor Skyblock Mod",
+	"description": "All-in-One Fabric Client-Mod speziell für Veylor.NET SkyBlock — Live-HUD, Basar/AH-Preistracker, Itemwerte, Skills, Dungeons, Tooltips, Item-Schutz und modernes GUI.",
+	"authors": [
+		"VeylorSky Contributors"
+	],
+	"contact": {
+		"homepage": "https://veylor.net",
+		"sources": "https://github.com/Maxknuff/VAXMAXRAX.MOD"
+	},
+	"license": "MIT",
+	"icon": "assets/veylorsky/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"com.veylorsky.VeylorSkyMod"
+		],
+		"client": [
+			"com.veylorsky.client.VeylorSkyClient"
+		],
+		"modmenu": [
+			"com.veylorsky.client.compat.VeylorModMenuIntegration"
+		]
+	},
+	"mixins": [
+		"veylorsky.mixins.json",
+		{
+			"config": "veylorsky.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

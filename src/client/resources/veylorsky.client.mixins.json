@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"package": "com.veylorsky.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BossHealthOverlayAccessor",
+		"PlayerTabOverlayAccessor",
+		"AbstractContainerScreenAccessor",
+		"MultiPlayerGameModeMixin",
+		"HudMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

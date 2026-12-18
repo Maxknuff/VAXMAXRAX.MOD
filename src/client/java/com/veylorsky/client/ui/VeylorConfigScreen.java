@@ -1,0 +1,1081 @@
+package com.veylorsky.client.ui;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.veylorsky.VeylorSkyMod;
+import com.veylorsky.client.core.LiveGameDataTracker;
+import com.veylorsky.client.core.VeylorServerDetector;
+import com.veylorsky.client.hud.HudManager;
+import com.veylorsky.client.hud.HudWidget;
+import com.veylorsky.config.ConfigManager;
+import com.veylorsky.config.HudWidgetConfig;
+import com.veylorsky.config.ModConfig;
+import com.veylorsky.economy.PriceCache;
+import com.veylorsky.economy.PriceEntry;
+import com.veylorsky.economy.ProfitTracker;
+import com.veylorsky.parser.BossBarClassifier;
+import com.veylorsky.parser.ScoreboardParser;
+import com.veylorsky.skyblock.DungeonTracker;
+import com.veylorsky.skyblock.SkillTracker;
+import com.veylorsky.util.NumberFormatter;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Zentrale, moderne und vollständig interaktive Benutzeroberfläche für Veylor Skyblock Mod:
+ * - Responsives Layout für alle Fenstergrößen und GUI-Skalierungen
+ * - Interaktives Dashboard mit Live-Scoreboard, Statusbars, Hotbar-Infos & Schnellzugriffen
+ * - Kategorisierte Einstellungen mit Live-Suche, funktionierenden Toggles, Slidern & Buttons
+ * - Scroll-Steuerung (Mausrad + ziehbarer Scrollbalken) und Backup/Restore
+ */
+public final class VeylorConfigScreen extends Screen {
+	private enum Category {
+		DASHBOARD("Übersicht", "Live-Status, Scoreboard & Schnellzugriff"),
+		GENERAL("Allgemein & Server", "Veylor-Erkennung & Aktivierungsregeln"),
+		HUD("HUD & Design", "Widgets, Transparenz, Farben & HUD-Editor"),
+		ECONOMY("Wirtschaft & Basar", "Preistracker, Basar/AH & Cache-Browser"),
+		DUNGEONS("Dungeons & Bosse", "Run-Timer, Boss-HP & Run-Historie"),
+		SKILLS("Skills & Slayer", "XP/h-Tracking, Skills & Aufträge"),
+		INVENTORY("Inventar & Tooltips", "Tooltips, Inventarsuche & Item-Schutz"),
+		CHAT("Chat & Shortcuts", "Chat-Filter, Duplikate & Schnellmenü"),
+		BACKUP("Backup & Reset", "Sicherung, Import/Export & Zurücksetzen");
+
+		final String title;
+		final String subtitle;
+
+		Category(String title, String subtitle) {
+			this.title = title;
+			this.subtitle = subtitle;
+		}
+	}
+
+	private record LayoutMetrics(
+		int winW, int winH, int wx, int wy,
+		int sideX, int sideY, int sideW, int catBtnH, int catGap,
+		int hudBtnY, int hudBtnH,
+		int closeBtnX, int closeBtnY, int closeBtnSize,
+		int searchX, int searchY, int searchW, int searchH,
+		int bodyX, int bodyY, int bodyW, int listTop, int listH
+	) {
+	}
+
+	private record ClickRegion(int x, int y, int w, int h, Runnable action) {
+	}
+
+	private interface SettingItem {
+		String label();
+		String description();
+		Category category();
+		int height();
+		default boolean isSlider() { return false; }
+		void render(GuiGraphicsExtractor g, int x, int y, int width, int mouseX, int mouseY, float animTick);
+		boolean mouseClicked(double mx, double my, int x, int y, int width);
+		default boolean mouseDragged(double mx, double my, int x, int y, int width) { return false; }
+	}
+
+	private final Screen parent;
+	private Category activeCategory = Category.DASHBOARD;
+	private EditBox searchBox;
+	private final List<SettingItem> allSettings = new ArrayList<>();
+	private final List<ClickRegion> dashboardClickRegions = new ArrayList<>();
+	private final Map<String, Float> toggleAnimations = new HashMap<>();
+
+	private double scrollOffset = 0.0;
+	private double targetScroll = 0.0;
+	private int contentHeight = 0;
+	private SettingItem activeSlider = null;
+	private boolean draggingScrollbar = false;
+	private String statusNotice = "";
+	private long statusNoticeUntilMs = 0L;
+	private long openTimeMs;
+
+	public VeylorConfigScreen(Screen parent) {
+		super(Component.literal(VeylorSkyMod.MOD_NAME));
+		this.parent = parent;
+	}
+
+	private LayoutMetrics computeLayout() {
+		int winW = Math.max(360, Math.min(700, width - 20));
+		int winH = Math.max(210, Math.min(430, height - 16));
+		int wx = (width - winW) / 2;
+		int wy = (height - winH) / 2;
+
+		int sideX = wx + 12;
+		int sideY = wy + 52;
+		int sideW = Math.min(152, Math.max(118, winW / 4));
+		int hudBtnH = 20;
+		int hudBtnY = wy + winH - hudBtnH - 10;
+
+		int catCount = Category.values().length;
+		int availSideH = Math.max(120, hudBtnY - sideY - 6);
+		int catGap = availSideH >= catCount * 26 ? 3 : 2;
+		int catBtnH = Math.max(14, Math.min(24, (availSideH - (catCount - 1) * catGap) / catCount));
+
+		int closeBtnSize = 18;
+		int closeBtnX = wx + winW - closeBtnSize - 12;
+		int closeBtnY = wy + 12;
+
+		int searchW = Math.min(176, Math.max(110, winW - 260));
+		int searchH = 18;
+		int searchX = closeBtnX - searchW - 8;
+		int searchY = wy + 12;
+
+		int bodyX = sideX + sideW + 14;
+		int bodyY = wy + 52;
+		int bodyW = (wx + winW - 12) - bodyX;
+		int listTop = bodyY + 24;
+		int listH = Math.max(60, (wy + winH - 12) - listTop);
+
+		return new LayoutMetrics(
+			winW, winH, wx, wy,
+			sideX, sideY, sideW, catBtnH, catGap,
+			hudBtnY, hudBtnH,
+			closeBtnX, closeBtnY, closeBtnSize,
+			searchX, searchY, searchW, searchH,
+			bodyX, bodyY, bodyW, listTop, listH
+		);
+	}
+
+	@Override
+	protected void init() {
+		this.openTimeMs = System.currentTimeMillis();
+		String prevSearch = this.searchBox != null ? this.searchBox.getValue() : "";
+		clearWidgets();
+
+		LayoutMetrics m = computeLayout();
+		this.searchBox = new EditBox(font, m.searchX() + 4, m.searchY() + 4, m.searchW() - 8, m.searchH() - 4, Component.literal("Suche"));
+		this.searchBox.setMaxLength(40);
+		this.searchBox.setBordered(false);
+		this.searchBox.setTextColor(UiTheme.TEXT_PRIMARY);
+		this.searchBox.setHint(Component.literal("Suchen...").withColor(UiTheme.TEXT_MUTED));
+		this.searchBox.setValue(prevSearch);
+		this.searchBox.setResponder(q -> {
+			scrollOffset = 0;
+			targetScroll = 0;
+		});
+		addWidget(this.searchBox);
+
+		rebuildSettings();
+	}
+
+	@Override
+	protected void repositionElements() {
+		init();
+	}
+
+	private void rebuildSettings() {
+		allSettings.clear();
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+
+		// --- ALLGEMEIN & SERVER ---
+		allSettings.add(toggle(Category.GENERAL, "VeylorSky Mod aktiv", "Aktiviert oder deaktiviert sämtliche Mod-Funktionen global.",
+			() -> cfg.modEnabled, v -> cfg.modEnabled = v));
+		allSettings.add(toggle(Category.GENERAL, "Nur auf Veylor SkyBlock aktiv", "Serverabhängige Features nur aktivieren, wenn Veylor SkyBlock erkannt wurde.",
+			() -> cfg.onlyOnVeylorSkyblock, v -> cfg.onlyOnVeylorSkyblock = v));
+		allSettings.add(toggle(Category.GENERAL, "Auch in Veylor Survival / Lobby aktiv", "Erlaubt Basar-, AH- und Chat-Features auf dem gesamten Veylor.NET Netzwerk.",
+			() -> cfg.allowAllVeylorSubmodes, v -> cfg.allowAllVeylorSubmodes = v));
+		allSettings.add(toggle(Category.GENERAL, "Verbindungsstatus im Dashboard", "Zeigt den aktuellen Veylor-Erkennungsstatus oben im Menü.",
+			() -> cfg.showServerStatusInGui, v -> cfg.showServerStatusInGui = v));
+
+		// --- HUD & DESIGN ---
+		allSettings.add(action(Category.HUD, "Interaktiven HUD-Editor öffnen", "Positionen per Drag & Drop verschieben und per Mausrad skalieren.",
+			"HUD-Editor", () -> minecraft.gui.setScreen(new HudEditorScreen(this))));
+		allSettings.add(toggle(Category.HUD, "HUD-Overlay anzeigen", "Schaltet alle eigenen HUD-Widgets ein oder aus.",
+			() -> cfg.hudMasterEnabled, v -> cfg.hudMasterEnabled = v));
+		allSettings.add(toggle(Category.HUD, "HUD im F3-Debug-Menü ausblenden", "Verhindert Überlappungen mit dem Minecraft-Debug-Bildschirm.",
+			() -> cfg.hideHudInF3, v -> cfg.hideHudInF3 = v));
+		allSettings.add(slider(Category.HUD, "HUD-Hintergrund-Deckkraft", "Transparenz der abgerundeten HUD-Karten.",
+			0.15, 1.0, 0.05, () -> cfg.hudBackgroundOpacity, v -> cfg.hudBackgroundOpacity = v,
+			v -> Math.round(v * 100) + "%"));
+		allSettings.add(cycle(Category.HUD, "Akzent-Farbschema", "Wechselt zwischen Cyan/Türkis, Ozeanblau und Eis-Türkis.",
+			() -> cfg.accentTheme, v -> cfg.accentTheme = v,
+			List.of("CYAN_TURQUOISE", "OCEAN_BLUE", "ICE_TEAL"),
+			Map.of("CYAN_TURQUOISE", "Cyan & Türkis", "OCEAN_BLUE", "Ozeanblau", "ICE_TEAL", "Eis-Türkis")));
+		allSettings.add(toggle(Category.HUD, "Flüssige UI-Animationen", "Sanfte Übergänge für Schalter und Menüs.",
+			() -> cfg.animationsEnabled, v -> cfg.animationsEnabled = v));
+		allSettings.add(toggle(Category.HUD, "Raster-Snap im HUD-Editor", "Richtet Widgets automatisch an einem feinen Raster aus.",
+			() -> cfg.editorGridSnap, v -> cfg.editorGridSnap = v));
+
+		for (HudWidget widget : HudManager.getInstance().getWidgets()) {
+			HudWidgetConfig wc = cfg.getWidget(widget.getId());
+			allSettings.add(toggle(Category.HUD, "Widget: " + widget.getDisplayName(),
+				"Aktiviert dieses HUD-Modul (sobald reale Daten vorliegen).",
+				() -> wc.enabled, v -> wc.enabled = v));
+		}
+
+		// --- WIRTSCHAFT & BASAR ---
+		allSettings.add(toggle(Category.ECONOMY, "Preistracker & Itemwerte", "Speichert reale beobachtete Preise aus Basar, AH und /itemwert.",
+			() -> cfg.priceTrackingEnabled, v -> cfg.priceTrackingEnabled = v));
+		allSettings.add(toggle(Category.ECONOMY, "Basar / AH / Markt automatisch lesen", "Liest Preise passiv aus geöffneten Veylor-Handelsmenüs (mit Item-Varianten).",
+			() -> cfg.autoScrapeMarketMenus, v -> cfg.autoScrapeMarketMenus = v));
+		allSettings.add(toggle(Category.ECONOMY, "/itemwert im Chat erfassen", "Übernimmt /itemwert-Durchschnittspreise automatisch in den Cache.",
+			() -> cfg.autoRecordItemwert, v -> cfg.autoRecordItemwert = v));
+		allSettings.add(toggle(Category.ECONOMY, "Session-Gewinn & Verlust verfolgen", "Berechnet Netto-Gewinn und Coins/Stunde aus realen Transaktionen.",
+			() -> cfg.profitTrackerEnabled, v -> cfg.profitTrackerEnabled = v));
+		allSettings.add(slider(Category.ECONOMY, "Preis-Cache Gültigkeit (Stunden)", "Maximales Alter gespeicherter Preise für Tooltips und Bewertungen.",
+			1, 168, 1, () -> cfg.priceCacheMaxAgeHours, v -> cfg.priceCacheMaxAgeHours = (int) Math.round(v),
+			v -> Math.round(v) + " Std."));
+		allSettings.add(action(Category.ECONOMY, "Session-Profit zurücksetzen", "Setzt Einnahmen, Ausgaben und den Timer dieser Sitzung zurück.",
+			"Zurücksetzen", () -> {
+				ProfitTracker.getInstance().resetSession();
+				setNotice("Session-Profit zurückgesetzt.");
+			}));
+		allSettings.add(action(Category.ECONOMY, "Gespeicherten Preis-Cache leeren", "Löscht alle lokal gespeicherten Basar-/AH-/Itemwert-Einträge.",
+			"Cache leeren", () -> {
+				PriceCache.getInstance().clear();
+				setNotice("Preis-Cache geleert.");
+			}));
+
+		// --- DUNGEONS & BOSSE ---
+		allSettings.add(toggle(Category.DUNGEONS, "Dungeon- & Boss-Tracker aktiv", "Zeigt Timer, echte Boss-HP und Events während Runs.",
+			() -> cfg.dungeonTrackerEnabled, v -> cfg.dungeonTrackerEnabled = v));
+		allSettings.add(toggle(Category.DUNGEONS, "Dungeon-Timer automatisch starten", "Startet den Timer automatisch bei Chat-/Title-Erkennung.",
+			() -> cfg.autoStartDungeonTimer, v -> cfg.autoStartDungeonTimer = v));
+		allSettings.add(toggle(Category.DUNGEONS, "Obere Statusbars & BossBars klassifizieren", "Trennt Pets, Mining-Fortschritt, Server-Status und echte Bosse sauber.",
+			() -> cfg.bossBarTrackingEnabled, v -> cfg.bossBarTrackingEnabled = v));
+		allSettings.add(toggle(Category.DUNGEONS, "Hotbar- / ActionBar-Analyse aktiv", "Liest RPG-Stats, Skill-XP, Pet-XP und Statusinfos über der Hotbar aus.",
+			() -> cfg.hotbarTrackingEnabled, v -> cfg.hotbarTrackingEnabled = v));
+		allSettings.add(toggle(Category.DUNGEONS, "Dungeon-Run-Historie speichern", "Sichert abgeschlossene Runs lokal in dungeon_history.json.",
+			() -> cfg.recordDungeonHistory, v -> cfg.recordDungeonHistory = v));
+		allSettings.add(action(Category.DUNGEONS, "Manueller Run-Timer", "Startet oder beendet den lokalen Dungeon-Timer manuell.",
+			DungeonTracker.getInstance().isRunActive() ? "Run beenden" : "Run starten", () -> {
+				if (DungeonTracker.getInstance().isRunActive()) {
+					DungeonTracker.getInstance().endRun(true);
+					setNotice("Dungeon-Run beendet.");
+				} else {
+					DungeonTracker.getInstance().startRun("Manueller Run");
+					setNotice("Dungeon-Run gestartet.");
+				}
+				rebuildSettings();
+			}));
+
+		// --- SKILLS & SLAYER ---
+		allSettings.add(toggle(Category.SKILLS, "Skill-Tracker aktiv", "Erfasst Skill-XP aus ActionBar und /skills-Menüs.",
+			() -> cfg.skillTrackerEnabled, v -> cfg.skillTrackerEnabled = v));
+		allSettings.add(toggle(Category.SKILLS, "XP pro Stunde berechnen", "Zeigt die live errechnete XP/h-Rate im Skill-Widget.",
+			() -> cfg.showXpPerHour, v -> cfg.showXpPerHour = v));
+		allSettings.add(toggle(Category.SKILLS, "Slayer- & Auftrags-Tracker", "Erfasst aktive Jagd-/Slayer-Aufträge aus Scoreboard und Chat.",
+			() -> cfg.slayerTrackerEnabled, v -> cfg.slayerTrackerEnabled = v));
+
+		// --- INVENTAR & TOOLTIPS ---
+		allSettings.add(toggle(Category.INVENTORY, "Erweiterte Tooltips aktiv", "Fügt erfasste Marktpreise und Schutz-Status an Item-Tooltips an.",
+			() -> cfg.enhancedTooltipsEnabled, v -> cfg.enhancedTooltipsEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Basar-Preise in Tooltips", "Zeigt gespeicherte Basar Kauf-/Verkaufspreise.",
+			() -> cfg.showBazaarPricesInTooltip, v -> cfg.showBazaarPricesInTooltip = v));
+		allSettings.add(toggle(Category.INVENTORY, "Auktionshaus-Preise in Tooltips", "Zeigt den niedrigsten erfassten AH-Preis.",
+			() -> cfg.showAhPricesInTooltip, v -> cfg.showAhPricesInTooltip = v));
+		allSettings.add(toggle(Category.INVENTORY, "/itemwert in Tooltips", "Zeigt den erfassten /itemwert-Durchschnittspreis.",
+			() -> cfg.showItemwertInTooltip, v -> cfg.showItemwertInTooltip = v));
+		allSettings.add(toggle(Category.INVENTORY, "Stack-Gesamtwert in Tooltips", "Multipliziert den Einzelpreis automatisch mit der Stack-Größe.",
+			() -> cfg.showStackTotalInTooltip, v -> cfg.showStackTotalInTooltip = v));
+		allSettings.add(toggle(Category.INVENTORY, "Inventar-Suchleiste", "Fügt eine Live-Suche mit Slot-Hervorhebung in Container-GUIs hinzu.",
+			() -> cfg.inventorySearchBarEnabled, v -> cfg.inventorySearchBarEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Container- & Inventarwert-Anzeige", "Summiert die real erfassten Werte aller Items im offenen Menü.",
+			() -> cfg.inventoryValueOverlayEnabled, v -> cfg.inventoryValueOverlayEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Schnellbefehl-Buttons im Inventar", "Zeigt kompakte Veylor-Shortcuts links neben Menüs.",
+			() -> cfg.quickActionButtonsEnabled, v -> cfg.quickActionButtonsEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Item-Schutz (Slot Lock)", "Schützt markierte Items (Taste L) vor Q-Drop und Verkauf in fremden Menüs.",
+			() -> cfg.itemLockEnabled, v -> cfg.itemLockEnabled = v));
+		allSettings.add(action(Category.INVENTORY, "Geschützte Items zurücksetzen",
+			"Aktuell geschützt: " + cfg.lockedItemFingerprints.size() + " Item-Profile.",
+			"Alle entsperren", () -> {
+				cfg.lockedItemFingerprints.clear();
+				ConfigManager.getInstance().save();
+				setNotice("Alle Item-Sperren entfernt.");
+				rebuildSettings();
+			}));
+
+		// --- CHAT & SHORTCUTS ---
+		allSettings.add(toggle(Category.CHAT, "Wiederholte Chat-Nachrichten bündeln", "Hängt [x2], [x3] an identische Systemmeldungen an.",
+			() -> cfg.chatCompactDuplicates, v -> cfg.chatCompactDuplicates = v));
+		allSettings.add(toggle(Category.CHAT, "Zeitstempel im System-Chat", "Fügt [HH:mm] vor eingehende Servermeldungen ein.",
+			() -> cfg.chatTimestamps, v -> cfg.chatTimestamps = v));
+		allSettings.add(toggle(Category.CHAT, "Leere Chat-Zeilen ausblenden", "Entfernt leere Trennzeilen für einen kompakteren Chat.",
+			() -> cfg.chatHideEmptyLines, v -> cfg.chatHideEmptyLines = v));
+		allSettings.add(toggle(Category.CHAT, "Werbe-Spam im Chat filtern", "Filtert allgemeine Werbe-Tags auf Veylor (Handel bleibt sichtbar).",
+			() -> cfg.chatHideSpamAds, v -> cfg.chatHideSpamAds = v));
+		allSettings.add(toggle(Category.CHAT, "Schnellmenü (Taste K) aktivieren", "Ermöglicht das Öffnen der Befehls-Palette per Hotkey.",
+			() -> cfg.quickMenuEnabled, v -> cfg.quickMenuEnabled = v));
+
+		// --- BACKUP & RESET ---
+		allSettings.add(action(Category.BACKUP, "Konfigurations-Backup erstellen", "Speichert die aktuelle Konfiguration als JSON in config/veylorsky/backups/.",
+			"Backup speichern", () -> {
+				try {
+					Path path = ConfigManager.getInstance().exportBackup(null);
+					setNotice("Backup erstellt: " + path.getFileName());
+				} catch (Exception e) {
+					setNotice("Fehler beim Backup: " + e.getMessage());
+				}
+			}));
+		allSettings.add(action(Category.BACKUP, "Neuestes Backup wiederherstellen", "Lädt die zuletzt gespeicherte Backup-Datei aus dem Backup-Ordner.",
+			"Wiederherstellen", () -> {
+				List<Path> backups = ConfigManager.getInstance().listBackups();
+				if (backups.isEmpty()) {
+					setNotice("Kein Backup gefunden.");
+				} else if (ConfigManager.getInstance().importBackup(backups.get(0))) {
+					rebuildSettings();
+					setNotice("Wiederhergestellt: " + backups.get(0).getFileName());
+				} else {
+					setNotice("Import fehlgeschlagen.");
+				}
+			}));
+		allSettings.add(action(Category.BACKUP, "Konfiguration in Zwischenablage kopieren", "Exportiert alle Einstellungen als JSON-Text.",
+			"JSON kopieren", () -> {
+				minecraft.keyboardHandler.setClipboard(ConfigManager.getInstance().exportToJson());
+				setNotice("Konfiguration in Zwischenablage kopiert.");
+			}));
+		allSettings.add(action(Category.BACKUP, "Konfiguration aus Zwischenablage importieren", "Liest ein JSON-Backup aus der Zwischenablage ein.",
+			"JSON einfügen", () -> {
+				String clip = minecraft.keyboardHandler.getClipboard();
+				if (ConfigManager.getInstance().importFromJson(clip)) {
+					rebuildSettings();
+					setNotice("Konfiguration erfolgreich importiert.");
+				} else {
+					setNotice("Ungültiges JSON in der Zwischenablage.");
+				}
+			}));
+		allSettings.add(action(Category.BACKUP, "HUD-Positionen zurücksetzen", "Setzt alle Widget-Positionen und Skalierungen auf Standard zurück.",
+			"HUD-Reset", () -> {
+				ConfigManager.getInstance().resetHudLayout();
+				setNotice("HUD-Layout zurückgesetzt.");
+			}));
+		allSettings.add(action(Category.BACKUP, "Alle Einstellungen zurücksetzen", "Stellt die komplette Standardkonfiguration wieder her.",
+			"Werkseinstellungen", () -> {
+				ConfigManager.getInstance().resetToDefaults();
+				rebuildSettings();
+				setNotice("Werkseinstellungen wiederhergestellt.");
+			}));
+	}
+
+	private void setNotice(String text) {
+		this.statusNotice = text;
+		this.statusNoticeUntilMs = System.currentTimeMillis() + 4_000L;
+	}
+
+	private void playClickSound() {
+		minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+	}
+
+	@Override
+	public boolean isPauseScreen() {
+		return false;
+	}
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+		float anim = ConfigManager.getInstance().getConfig().animationsEnabled
+			? Math.min(1.0f, (System.currentTimeMillis() - openTimeMs) / 140.0f)
+			: 1.0f;
+		g.fill(0, 0, width, height, UiTheme.withAlpha(0xB8050A14, anim));
+
+		LayoutMetrics m = computeLayout();
+		int maxScroll = Math.max(0, contentHeight - m.listH());
+		targetScroll = Math.max(0, Math.min(maxScroll, targetScroll));
+		scrollOffset += (targetScroll - scrollOffset) * 0.35;
+		if (Math.abs(targetScroll - scrollOffset) < 0.25) {
+			scrollOffset = targetScroll;
+		}
+
+		UiRenderer.drawGlassCard(g, m.wx(), m.wy(), m.winW(), m.winH(), 10, UiTheme.PANEL_BG_DARK, UiTheme.BORDER_ACTIVE);
+
+		// Header
+		g.text(font, "Veylor Skyblock Mod", m.wx() + 14, m.wy() + 11, UiTheme.primaryAccent(), false);
+		g.text(font, "v" + VeylorSkyMod.MOD_VERSION, m.wx() + 14 + font.width("Veylor Skyblock Mod ") + 2, m.wy() + 11, UiTheme.TEXT_MUTED, false);
+
+		if (ConfigManager.getInstance().getConfig().showServerStatusInGui) {
+			VeylorServerDetector det = VeylorServerDetector.getInstance();
+			String badgeText = det.getCurrentMode().getDisplayName();
+			int badgeColor = det.areServerFeaturesActive() ? UiTheme.SUCCESS : (det.isOnVeylor() ? UiTheme.WARNING : UiTheme.TEXT_MUTED);
+			UiRenderer.drawPill(g, font, badgeText, m.wx() + 14, m.wy() + 25, UiTheme.PANEL_BG_CARD, badgeColor, badgeColor);
+		}
+
+		// Suchfeld im Header
+		UiRenderer.drawGlassCard(g, m.searchX(), m.searchY(), m.searchW(), m.searchH(), 5, UiTheme.PANEL_BG_INPUT,
+			searchBox.isFocused() ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		searchBox.extractRenderState(g, mouseX, mouseY, delta);
+
+		// Close-Button oben rechts
+		boolean closeHover = UiRenderer.isHovered(mouseX, mouseY, m.closeBtnX(), m.closeBtnY(), m.closeBtnSize(), m.closeBtnSize());
+		UiRenderer.drawGlassCard(g, m.closeBtnX(), m.closeBtnY(), m.closeBtnSize(), m.closeBtnSize(), 4,
+			closeHover ? 0x66EF4444 : UiTheme.PANEL_BG_CARD, closeHover ? UiTheme.DANGER : UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, "✕", m.closeBtnX() + m.closeBtnSize() / 2, m.closeBtnY() + 5,
+			closeHover ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_SECONDARY);
+
+		g.horizontalLine(m.wx() + 12, m.wx() + m.winW() - 13, m.wy() + 44, UiTheme.BORDER_SUBTLE);
+
+		// Linke Sidebar (responsiv, überlappt niemals HUD-Button)
+		Category[] cats = Category.values();
+		for (int i = 0; i < cats.length; i++) {
+			Category cat = cats[i];
+			int cy = m.sideY() + i * (m.catBtnH() + m.catGap());
+			boolean selected = cat == activeCategory && searchBox.getValue().isBlank();
+			boolean hover = UiRenderer.isHovered(mouseX, mouseY, m.sideX(), cy, m.sideW(), m.catBtnH());
+			int bg = selected ? 0xE6152942 : (hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD);
+			int border = selected ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE;
+			UiRenderer.drawGlassCard(g, m.sideX(), cy, m.sideW(), m.catBtnH(), 5, bg, border);
+			if (selected) {
+				g.fill(m.sideX(), cy + 3, m.sideX() + 2, cy + m.catBtnH() - 3, UiTheme.primaryAccent());
+			}
+			int textY = cy + Math.max(2, (m.catBtnH() - 8) / 2);
+			g.text(font, font.plainSubstrByWidth(cat.title, m.sideW() - 14), m.sideX() + 8, textY,
+				selected ? UiTheme.primaryAccent() : UiTheme.TEXT_PRIMARY, false);
+		}
+
+		// Direkter HUD-Editor-Shortcut unten in der Sidebar
+		boolean hudHover = UiRenderer.isHovered(mouseX, mouseY, m.sideX(), m.hudBtnY(), m.sideW(), m.hudBtnH());
+		UiRenderer.drawGlassCard(g, m.sideX(), m.hudBtnY(), m.sideW(), m.hudBtnH(), 5,
+			hudHover ? UiTheme.PANEL_BG_ELEVATED : 0xCC0F273A, hudHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+		g.centeredText(font, "HUD-Editor öffnen", m.sideX() + m.sideW() / 2, m.hudBtnY() + (m.hudBtnH() - 8) / 2, UiTheme.primaryAccent());
+
+		// Inhaltsbereich rechts
+		String query = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+		boolean searching = !query.isEmpty();
+
+		String sectionTitle = searching ? "Suchergebnisse: \"" + searchBox.getValue().trim() + "\"" : activeCategory.title;
+		String sectionSub = searching ? "Alle passenden Optionen über sämtliche Kategorien" : activeCategory.subtitle;
+		g.text(font, sectionTitle, m.bodyX(), m.bodyY(), UiTheme.TEXT_PRIMARY, false);
+		g.text(font, font.plainSubstrByWidth(sectionSub, m.bodyW()), m.bodyX(), m.bodyY() + 11, UiTheme.TEXT_MUTED, false);
+
+		g.enableScissor(m.bodyX() - 2, m.listTop(), m.bodyX() + m.bodyW() + 2, m.listTop() + m.listH());
+		int curY = m.listTop() - (int) Math.round(scrollOffset);
+		dashboardClickRegions.clear();
+
+		int itemW = m.bodyW() - 8;
+		if (searching) {
+			List<SettingItem> matches = getFilteredSettings(query);
+			if (matches.isEmpty()) {
+				g.text(font, "Keine passenden Einstellungen gefunden.", m.bodyX() + 6, curY + 10, UiTheme.TEXT_SECONDARY, false);
+				curY += 32;
+			} else {
+				for (SettingItem item : matches) {
+					item.render(g, m.bodyX(), curY, itemW, mouseX, mouseY, delta);
+					curY += item.height() + 6;
+				}
+			}
+		} else if (activeCategory == Category.DASHBOARD) {
+			curY = renderDashboard(g, m.bodyX(), curY, itemW, mouseX, mouseY);
+		} else {
+			for (SettingItem item : allSettings) {
+				if (item.category() != activeCategory) {
+					continue;
+				}
+				item.render(g, m.bodyX(), curY, itemW, mouseX, mouseY, delta);
+				curY += item.height() + 6;
+			}
+			if (activeCategory == Category.ECONOMY) {
+				curY = renderPriceCacheBrowser(g, m.bodyX(), curY + 4, itemW);
+			} else if (activeCategory == Category.DUNGEONS) {
+				curY = renderDungeonHistory(g, m.bodyX(), curY + 4, itemW);
+			} else if (activeCategory == Category.SKILLS) {
+				curY = renderSkillsOverview(g, m.bodyX(), curY + 4, itemW);
+			}
+		}
+
+		contentHeight = Math.max(0, (curY + (int) Math.round(scrollOffset)) - m.listTop());
+		g.disableScissor();
+
+		// Scrollbar anzeigen
+		if (contentHeight > m.listH()) {
+			int trackX = m.bodyX() + m.bodyW() - 4;
+			g.fill(trackX, m.listTop(), trackX + 3, m.listTop() + m.listH(), 0x551E293B);
+			float ratio = (float) m.listH() / (float) contentHeight;
+			int thumbH = Math.max(18, Math.round(m.listH() * ratio));
+			float scrollFrac = maxScroll > 0 ? (float) (scrollOffset / (double) maxScroll) : 0f;
+			int thumbY = m.listTop() + Math.round((m.listH() - thumbH) * scrollFrac);
+			UiRenderer.fillRoundedRect(g, trackX, thumbY, 3, thumbH, 1, UiTheme.primaryAccent());
+		}
+
+		// Status-Meldung unten rechts
+		if (!statusNotice.isBlank() && System.currentTimeMillis() < statusNoticeUntilMs) {
+			int nw = font.width(statusNotice) + 14;
+			int nx = m.wx() + m.winW() - nw - 12;
+			int ny = m.wy() + m.winH() - 22;
+			UiRenderer.drawGlassCard(g, nx, ny, nw, 16, 4, 0xEE0F273A, UiTheme.primaryAccent());
+			g.text(font, statusNotice, nx + 7, ny + 4, UiTheme.TEXT_PRIMARY, false);
+		}
+	}
+
+	private int renderDashboard(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY) {
+		VeylorServerDetector det = VeylorServerDetector.getInstance();
+		LiveGameDataTracker live = LiveGameDataTracker.getInstance();
+		ScoreboardParser.ParsedScoreboard sb = live.getScoreboardData();
+		ProfitTracker profit = ProfitTracker.getInstance();
+		DungeonTracker dt = DungeonTracker.getInstance();
+
+		// Karte 1: Server, Scoreboard & Konto (klickbar -> Allgemein)
+		boolean card1Hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, 72);
+		UiRenderer.drawGlassCard(g, x, y, w, 72, 6,
+			card1Hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+			card1Hover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		g.text(font, "Veylor Server & Scoreboard Status", x + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "Modus: " + det.getCurrentMode().getDisplayName()
+			+ (det.getCurrentServerAddress().isBlank() ? "" : " (" + det.getCurrentServerAddress() + ")"),
+			x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+
+		String coinsStr = sb.coins() != null ? NumberFormatter.formatExactCoins(sb.coins()) + " Coins" : "Keine Scoreboard-Coins";
+		String isLvl = sb.islandLevel() != null ? NumberFormatter.formatExactCoins(sb.islandLevel()) : "-";
+		g.text(font, "Kontostand: " + coinsStr + "   •   Insel-Level: " + isLvl, x + 10, y + 36, UiTheme.GOLD, false);
+		g.text(font, "Features: " + (det.areServerFeaturesActive() ? "Aktiv (Live)" : "Pausiert (nicht auf Veylor SkyBlock)")
+			+ "   •   Zeilen: " + sb.cleanLines().size(),
+			x + 10, y + 50, det.areServerFeaturesActive() ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
+		dashboardClickRegions.add(new ClickRegion(x, y, w, 72, () -> switchCategory(Category.GENERAL)));
+		y += 80;
+
+		// Karte 2 & 3: Wirtschaft & Skills/Dungeons (beide klickbar!)
+		int halfW = (w - 8) / 2;
+		boolean ecoHover = UiRenderer.isHovered(mouseX, mouseY, x, y, halfW, 64);
+		UiRenderer.drawGlassCard(g, x, y, halfW, 64, 6,
+			ecoHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+			ecoHover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		g.text(font, "Wirtschaft & Inventarwert", x + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "Profit: " + NumberFormatter.formatSignedCoins(profit.getNetProfit()), x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, "Preis-Cache: " + PriceCache.getInstance().size() + " Items", x + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Inv-Wert: " + NumberFormatter.formatCoins(live.getInventoryRealValue()), x + 10, y + 48, UiTheme.GOLD, false);
+		dashboardClickRegions.add(new ClickRegion(x, y, halfW, 64, () -> switchCategory(Category.ECONOMY)));
+
+		int rx = x + halfW + 8;
+		boolean skillHover = UiRenderer.isHovered(mouseX, mouseY, rx, y, halfW, 64);
+		UiRenderer.drawGlassCard(g, rx, y, halfW, 64, 6,
+			skillHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+			skillHover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		g.text(font, "Skills & Dungeons", rx + 10, y + 8, UiTheme.primaryAccent(), false);
+		SkillTracker.SkillData lastSkill = SkillTracker.getInstance().getLastActiveSkill();
+		String skillTxt = lastSkill != null ? lastSkill.name + (lastSkill.level >= 0 ? " Lv." + lastSkill.level : "") : "Noch keine Daten";
+		g.text(font, "Skill: " + font.plainSubstrByWidth(skillTxt, halfW - 55), rx + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, "Erfasste Skills: " + SkillTracker.getInstance().getAllSkills().size(), rx + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Dungeon-Runs: " + dt.getRunHistory().size() + (dt.isRunActive() ? " (Aktiv)" : ""), rx + 10, y + 48, UiTheme.TEXT_SECONDARY, false);
+		dashboardClickRegions.add(new ClickRegion(rx, y, halfW, 64, () -> switchCategory(Category.SKILLS)));
+		y += 72;
+
+		// Karte 4: Obere Statusanzeigen & Hotbar-Erkennung
+		BossBarClassifier.ClassifiedBar pet = live.getActivePetBar();
+		BossBarClassifier.ClassifiedBar mining = live.getActiveMiningBar();
+		BossBarClassifier.ClassifiedBar serverBar = live.getActiveServerStatusBar();
+		String hotbar = live.getHotbarExtraStatus();
+		UiRenderer.drawGlassCard(g, x, y, w, 58, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+		g.text(font, "Obere Statusbars & Hotbar-Infos", x + 10, y + 8, UiTheme.secondaryAccent(), false);
+		g.text(font, "Pet: " + (pet != null ? font.plainSubstrByWidth(pet.label(), w - 50) : "Keines erkannt"),
+			x + 10, y + 21, pet != null ? UiTheme.GOLD : UiTheme.TEXT_MUTED, false);
+		String progTxt = mining != null ? mining.label() + " (" + Math.round(mining.progress() * 100f) + "%)"
+			: (serverBar != null ? serverBar.label() : "Keine Mining-/Statusbar");
+		g.text(font, "Status/Mining: " + font.plainSubstrByWidth(progTxt, w - 95),
+			x + 10, y + 33, mining != null ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Hotbar-Extra: " + (hotbar.isBlank() ? "Keine Zusatzdaten" : font.plainSubstrByWidth(hotbar, w - 85)),
+			x + 10, y + 45, UiTheme.TEXT_SECONDARY, false);
+		y += 66;
+
+		// Schnellzugriff-Buttons direkt auf dem Dashboard
+		int btnW = (w - 12) / 3;
+		int btnH = 22;
+		y = drawDashboardButtonRow(g, x, y, btnW, btnH, mouseX, mouseY);
+		return y + 8;
+	}
+
+	private int drawDashboardButtonRow(GuiGraphicsExtractor g, int x, int y, int btnW, int btnH, int mouseX, int mouseY) {
+		record DashBtn(String label, Runnable action) {}
+		List<DashBtn> btns = List.of(
+			new DashBtn("HUD-Editor", () -> minecraft.gui.setScreen(new HudEditorScreen(this))),
+			new DashBtn("Einstellungen", () -> switchCategory(Category.HUD)),
+			new DashBtn("Backup sichern", () -> {
+				try {
+					Path p = ConfigManager.getInstance().exportBackup(null);
+					setNotice("Backup erstellt: " + p.getFileName());
+				} catch (Exception e) {
+					setNotice("Backup-Fehler: " + e.getMessage());
+				}
+			})
+		);
+		for (int i = 0; i < btns.size(); i++) {
+			DashBtn b = btns.get(i);
+			int bx = x + i * (btnW + 6);
+			boolean hover = UiRenderer.isHovered(mouseX, mouseY, bx, y, btnW, btnH);
+			UiRenderer.drawGlassCard(g, bx, y, btnW, btnH, 5,
+				hover ? 0xFF164E63 : 0xFF0F273A, hover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+			g.centeredText(font, b.label(), bx + btnW / 2, y + 7, UiTheme.TEXT_PRIMARY);
+			dashboardClickRegions.add(new ClickRegion(bx, y, btnW, btnH, b.action()));
+		}
+		return y + btnH;
+	}
+
+	private void switchCategory(Category cat) {
+		this.activeCategory = cat;
+		this.searchBox.setValue("");
+		this.scrollOffset = 0;
+		this.targetScroll = 0;
+	}
+
+	private int renderPriceCacheBrowser(GuiGraphicsExtractor g, int x, int y, int w) {
+		List<PriceEntry> entries = PriceCache.getInstance().getAllSorted("");
+		g.text(font, "Erfasste reale Item-Preise (" + entries.size() + ")", x, y, UiTheme.primaryAccent(), false);
+		y += 14;
+		if (entries.isEmpty()) {
+			UiRenderer.drawGlassCard(g, x, y, w, 30, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			g.text(font, "Noch keine Preise erfasst. Öffne auf Veylor /bazaar, /ah oder nutze /itemwert.", x + 10, y + 10, UiTheme.TEXT_SECONDARY, false);
+			return y + 36;
+		}
+		int limit = Math.min(12, entries.size());
+		long now = System.currentTimeMillis();
+		for (int i = 0; i < limit; i++) {
+			PriceEntry e = entries.get(i);
+			UiRenderer.drawGlassCard(g, x, y, w, 24, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			String name = font.plainSubstrByWidth(e.displayName != null ? e.displayName : e.itemId, w - 180);
+			g.text(font, name, x + 8, y + 8, UiTheme.TEXT_PRIMARY, false);
+			Double price = e.getPreferredUnitPrice();
+			String info = (price != null ? NumberFormatter.formatCoins(price) + " Coins" : "-")
+				+ " • " + (e.lastSource != null ? e.lastSource : "?")
+				+ " (" + NumberFormatter.formatRelativeAge(e.lastUpdatedMs, now) + ")";
+			int iw = font.width(info);
+			g.text(font, info, x + w - 8 - iw, y + 8, UiTheme.GOLD, false);
+			y += 28;
+		}
+		return y;
+	}
+
+	private int renderDungeonHistory(GuiGraphicsExtractor g, int x, int y, int w) {
+		List<DungeonTracker.DungeonRunRecord> runs = DungeonTracker.getInstance().getRunHistory();
+		g.text(font, "Letzte Dungeon- & Boss-Runs (" + runs.size() + ")", x, y, UiTheme.primaryAccent(), false);
+		y += 14;
+		if (runs.isEmpty()) {
+			UiRenderer.drawGlassCard(g, x, y, w, 30, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			g.text(font, "Noch keine abgeschlossenen Runs aufgezeichnet.", x + 10, y + 10, UiTheme.TEXT_SECONDARY, false);
+			return y + 36;
+		}
+		int limit = Math.min(10, runs.size());
+		for (int i = 0; i < limit; i++) {
+			DungeonTracker.DungeonRunRecord r = runs.get(i);
+			UiRenderer.drawGlassCard(g, x, y, w, 24, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			String title = font.plainSubstrByWidth(r.name(), w - 150);
+			g.text(font, title, x + 8, y + 8, r.victory() ? UiTheme.SUCCESS : UiTheme.WARNING, false);
+			String stats = NumberFormatter.formatDurationMs(r.durationMs())
+				+ (r.lastBossName() != null && !r.lastBossName().isBlank() ? " • " + r.lastBossName() : "");
+			stats = font.plainSubstrByWidth(stats, 136);
+			g.text(font, stats, x + w - 8 - font.width(stats), y + 8, UiTheme.TEXT_SECONDARY, false);
+			y += 28;
+		}
+		return y;
+	}
+
+	private int renderSkillsOverview(GuiGraphicsExtractor g, int x, int y, int w) {
+		List<SkillTracker.SkillData> skills = SkillTracker.getInstance().getAllSkills();
+		g.text(font, "Erfasste Skills (" + skills.size() + ")", x, y, UiTheme.primaryAccent(), false);
+		y += 14;
+		if (skills.isEmpty()) {
+			UiRenderer.drawGlassCard(g, x, y, w, 30, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			g.text(font, "Öffne /skills auf Veylor oder sammle Skill-XP für eine Übersicht.", x + 10, y + 10, UiTheme.TEXT_SECONDARY, false);
+			return y + 36;
+		}
+		for (SkillTracker.SkillData s : skills) {
+			UiRenderer.drawGlassCard(g, x, y, w, 26, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			String name = s.name + (s.level >= 0 ? " (Lv." + s.level + ")" : "");
+			g.text(font, name, x + 8, y + 8, UiTheme.TEXT_PRIMARY, false);
+			String right = s.sessionXpGained > 0
+				? "+" + NumberFormatter.formatCoins(s.sessionXpGained) + " XP (" + NumberFormatter.formatCoins(s.getXpPerHour()) + "/h)"
+				: (s.bonusSummary != null ? s.bonusSummary : "");
+			right = font.plainSubstrByWidth(right, w - 160);
+			g.text(font, right, x + w - 8 - font.width(right), y + 8, UiTheme.primaryAccent(), false);
+			y += 30;
+		}
+		return y;
+	}
+
+	private List<SettingItem> getFilteredSettings(String query) {
+		List<SettingItem> matches = new ArrayList<>();
+		for (SettingItem item : allSettings) {
+			if (item.label().toLowerCase(Locale.ROOT).contains(query)
+				|| item.description().toLowerCase(Locale.ROOT).contains(query)
+				|| item.category().title.toLowerCase(Locale.ROOT).contains(query)) {
+				matches.add(item);
+			}
+		}
+		return matches;
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		double mx = event.x();
+		double my = event.y();
+		LayoutMetrics m = computeLayout();
+
+		// 1. Suchfeld (über native EditBox + Screen-Fokus)
+		if (UiRenderer.isHovered(mx, my, m.searchX(), m.searchY(), m.searchW(), m.searchH())) {
+			searchBox.mouseClicked(event, doubleClick);
+			setFocused(searchBox);
+			searchBox.setFocused(true);
+			return true;
+		}
+		if (searchBox.isFocused()) {
+			searchBox.setFocused(false);
+			setFocused(null);
+		}
+
+		if (event.button() == 0) {
+			// 2. Schließen-Button (✕)
+			if (UiRenderer.isHovered(mx, my, m.closeBtnX(), m.closeBtnY(), m.closeBtnSize(), m.closeBtnSize())) {
+				playClickSound();
+				onClose();
+				return true;
+			}
+
+			// 3. Linke Kategorie-Sidebar
+			Category[] cats = Category.values();
+			for (int i = 0; i < cats.length; i++) {
+				int cy = m.sideY() + i * (m.catBtnH() + m.catGap());
+				if (UiRenderer.isHovered(mx, my, m.sideX(), cy, m.sideW(), m.catBtnH())) {
+					playClickSound();
+					switchCategory(cats[i]);
+					return true;
+				}
+			}
+
+			// 4. HUD-Editor Button
+			if (UiRenderer.isHovered(mx, my, m.sideX(), m.hudBtnY(), m.sideW(), m.hudBtnH())) {
+				playClickSound();
+				ConfigManager.getInstance().save();
+				minecraft.gui.setScreen(new HudEditorScreen(this));
+				return true;
+			}
+
+			// 5. Scrollbar-Klick
+			if (contentHeight > m.listH()) {
+				int trackX = m.bodyX() + m.bodyW() - 8;
+				if (UiRenderer.isHovered(mx, my, trackX, m.listTop(), 10, m.listH())) {
+					draggingScrollbar = true;
+					updateScrollFromMouse(my, m);
+					return true;
+				}
+			}
+
+			// 6. Scrollbarer Inhaltsbereich (Dashboard-Karten + alle Settings)
+			if (UiRenderer.isHovered(mx, my, m.bodyX(), m.listTop(), m.bodyW(), m.listH())) {
+				String query = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+				if (query.isEmpty() && activeCategory == Category.DASHBOARD) {
+					for (ClickRegion region : dashboardClickRegions) {
+						if (UiRenderer.isHovered(mx, my, region.x(), region.y(), region.w(), region.h())) {
+							playClickSound();
+							region.action().run();
+							return true;
+						}
+					}
+					return true;
+				}
+
+				List<SettingItem> visible = query.isEmpty()
+					? allSettings.stream().filter(s -> s.category() == activeCategory).toList()
+					: getFilteredSettings(query);
+				int curY = m.listTop() - (int) Math.round(scrollOffset);
+				int itemW = m.bodyW() - 8;
+				for (SettingItem item : visible) {
+					if (item.mouseClicked(mx, my, m.bodyX(), curY, itemW)) {
+						playClickSound();
+						if (item.isSlider()) {
+							activeSlider = item;
+						}
+						ConfigManager.getInstance().save();
+						return true;
+					}
+					curY += item.height() + 6;
+				}
+			}
+		}
+
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+		if (event.button() == 0) {
+			LayoutMetrics m = computeLayout();
+			if (draggingScrollbar) {
+				updateScrollFromMouse(event.y(), m);
+				return true;
+			}
+			if (activeSlider != null) {
+				if (activeSlider.mouseDragged(event.x(), event.y(), m.bodyX(), 0, m.bodyW() - 8)) {
+					return true;
+				}
+			}
+		}
+		return super.mouseDragged(event, deltaX, deltaY);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (draggingScrollbar) {
+			draggingScrollbar = false;
+			return true;
+		}
+		if (activeSlider != null) {
+			activeSlider = null;
+			ConfigManager.getInstance().save();
+			return true;
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		LayoutMetrics m = computeLayout();
+		int maxScroll = Math.max(0, contentHeight - m.listH());
+		targetScroll = Math.max(0, Math.min(maxScroll, targetScroll - scrollY * 22.0));
+		return true;
+	}
+
+	private void updateScrollFromMouse(double my, LayoutMetrics m) {
+		int maxScroll = Math.max(0, contentHeight - m.listH());
+		double frac = Math.max(0.0, Math.min(1.0, (my - m.listTop()) / (double) Math.max(1, m.listH())));
+		targetScroll = frac * maxScroll;
+		scrollOffset = targetScroll;
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (searchBox.isFocused()) {
+			if (event.key() == InputConstants.KEY_ESCAPE) {
+				searchBox.setFocused(false);
+				setFocused(null);
+				return true;
+			}
+			return searchBox.keyPressed(event);
+		}
+		if (event.key() == InputConstants.KEY_ESCAPE) {
+			onClose();
+			return true;
+		}
+		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean charTyped(CharacterEvent event) {
+		if (searchBox.isFocused()) {
+			return searchBox.charTyped(event);
+		}
+		return super.charTyped(event);
+	}
+
+	@Override
+	public void onClose() {
+		ConfigManager.getInstance().save();
+		minecraft.gui.setScreen(parent);
+	}
+
+	// --- Factory-Methoden für wiederverwendbare Setting-Karten ---
+
+	private SettingItem toggle(Category cat, String label, String desc, Supplier<Boolean> getter, Consumer<Boolean> setter) {
+		String key = cat.name() + ":" + label;
+		toggleAnimations.putIfAbsent(key, getter.get() ? 1.0f : 0.0f);
+		return new SettingItem() {
+			@Override public String label() { return label; }
+			@Override public String description() { return desc; }
+			@Override public Category category() { return cat; }
+			@Override public int height() { return 36; }
+
+			@Override
+			public void render(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY, float dt) {
+				boolean on = getter.get();
+				float cur = toggleAnimations.getOrDefault(key, on ? 1.0f : 0.0f);
+				float target = on ? 1.0f : 0.0f;
+				cur += (target - cur) * (ConfigManager.getInstance().getConfig().animationsEnabled ? 0.28f : 1.0f);
+				toggleAnimations.put(key, cur);
+
+				boolean hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, height());
+				UiRenderer.drawGlassCard(g, x, y, w, height(), 6,
+					hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+					hover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+
+				g.text(font, font.plainSubstrByWidth(label, w - 58), x + 10, y + 7, UiTheme.TEXT_PRIMARY, false);
+				g.text(font, font.plainSubstrByWidth(desc, w - 66), x + 10, y + 20, UiTheme.TEXT_MUTED, false);
+
+				int sw = 32;
+				int sh = 16;
+				int sx = x + w - sw - 10;
+				int sy = y + 10;
+				int trackColor = UiTheme.lerpColor(0xFF1E293B, UiTheme.secondaryAccent(), cur);
+				UiRenderer.fillRoundedRect(g, sx, sy, sw, sh, 8, trackColor);
+				UiRenderer.drawRoundedBorder(g, sx, sy, sw, sh, 8, on ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+				int knobX = sx + 2 + Math.round(cur * (sw - 16));
+				UiRenderer.fillRoundedRect(g, knobX, sy + 2, 12, 12, 6, UiTheme.TEXT_PRIMARY);
+			}
+
+			@Override
+			public boolean mouseClicked(double mx, double my, int x, int y, int w) {
+				if (UiRenderer.isHovered(mx, my, x, y, w, height())) {
+					setter.accept(!getter.get());
+					return true;
+				}
+				return false;
+			}
+		};
+	}
+
+	private SettingItem slider(
+		Category cat,
+		String label,
+		String desc,
+		double min,
+		double max,
+		double step,
+		DoubleSupplier getter,
+		DoubleConsumer setter,
+		java.util.function.DoubleFunction<String> formatter
+	) {
+		return new SettingItem() {
+			@Override public String label() { return label; }
+			@Override public String description() { return desc; }
+			@Override public Category category() { return cat; }
+			@Override public int height() { return 42; }
+			@Override public boolean isSlider() { return true; }
+
+			@Override
+			public void render(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY, float dt) {
+				boolean hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, height());
+				UiRenderer.drawGlassCard(g, x, y, w, height(), 6,
+					hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+					hover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+
+				double val = getter.getAsDouble();
+				String valStr = formatter.apply(val);
+				g.text(font, font.plainSubstrByWidth(label, w - 70), x + 10, y + 6, UiTheme.TEXT_PRIMARY, false);
+				g.text(font, valStr, x + w - 10 - font.width(valStr), y + 6, UiTheme.primaryAccent(), false);
+				g.text(font, font.plainSubstrByWidth(desc, w - 20), x + 10, y + 17, UiTheme.TEXT_MUTED, false);
+
+				int barX = x + 10;
+				int barY = y + 30;
+				int barW = w - 20;
+				float pct = (float) ((val - min) / Math.max(0.0001, max - min));
+				UiRenderer.drawProgressBar(g, barX, barY, barW, 5, pct, 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
+				int thumbX = barX + Math.round(Math.max(0f, Math.min(1f, pct)) * (barW - 8));
+				UiRenderer.fillRoundedRect(g, thumbX, barY - 2, 8, 9, 3, UiTheme.TEXT_PRIMARY);
+			}
+
+			private void applyFromMouse(double mx, int x, int w) {
+				int barX = x + 10;
+				int barW = w - 20;
+				double pct = Math.max(0.0, Math.min(1.0, (mx - barX) / (double) barW));
+				double raw = min + pct * (max - min);
+				double snapped = Math.round(raw / step) * step;
+				setter.accept(Math.max(min, Math.min(max, snapped)));
+			}
+
+			@Override
+			public boolean mouseClicked(double mx, double my, int x, int y, int w) {
+				if (UiRenderer.isHovered(mx, my, x, y, w, height())) {
+					applyFromMouse(mx, x, w);
+					return true;
+				}
+				return false;
+			}
+
+			@Override
+			public boolean mouseDragged(double mx, double my, int x, int y, int w) {
+				applyFromMouse(mx, x, w);
+				return true;
+			}
+		};
+	}
+
+	private SettingItem cycle(
+		Category cat,
+		String label,
+		String desc,
+		Supplier<String> getter,
+		Consumer<String> setter,
+		List<String> options,
+		Map<String, String> labels
+	) {
+		return new SettingItem() {
+			@Override public String label() { return label; }
+			@Override public String description() { return desc; }
+			@Override public Category category() { return cat; }
+			@Override public int height() { return 36; }
+
+			@Override
+			public void render(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY, float dt) {
+				boolean hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, height());
+				UiRenderer.drawGlassCard(g, x, y, w, height(), 6,
+					hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+					hover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+
+				String cur = getter.get();
+				String display = labels.getOrDefault(cur, cur);
+				int pw = Math.max(82, font.width(display) + 16);
+				g.text(font, font.plainSubstrByWidth(label, w - pw - 22), x + 10, y + 7, UiTheme.TEXT_PRIMARY, false);
+				g.text(font, font.plainSubstrByWidth(desc, w - pw - 22), x + 10, y + 20, UiTheme.TEXT_MUTED, false);
+
+				int px = x + w - pw - 10;
+				int py = y + 9;
+				UiRenderer.drawGlassCard(g, px, py, pw, 18, 4, UiTheme.PANEL_BG_INPUT, UiTheme.secondaryAccent());
+				g.centeredText(font, display, px + pw / 2, py + 5, UiTheme.primaryAccent());
+			}
+
+			@Override
+			public boolean mouseClicked(double mx, double my, int x, int y, int w) {
+				if (UiRenderer.isHovered(mx, my, x, y, w, height())) {
+					int idx = options.indexOf(getter.get());
+					String next = options.get((idx + 1) % options.size());
+					setter.accept(next);
+					return true;
+				}
+				return false;
+			}
+		};
+	}
+
+	private SettingItem action(Category cat, String label, String desc, String buttonText, Runnable onClick) {
+		return new SettingItem() {
+			@Override public String label() { return label; }
+			@Override public String description() { return desc; }
+			@Override public Category category() { return cat; }
+			@Override public int height() { return 36; }
+
+			@Override
+			public void render(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY, float dt) {
+				int btnW = Math.max(88, font.width(buttonText) + 16);
+				int bx = x + w - btnW - 10;
+				int by = y + 9;
+				boolean btnHover = UiRenderer.isHovered(mouseX, mouseY, bx, by, btnW, 18);
+				boolean cardHover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, height());
+
+				UiRenderer.drawGlassCard(g, x, y, w, height(), 6,
+					cardHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
+					UiTheme.BORDER_SUBTLE);
+
+				g.text(font, font.plainSubstrByWidth(label, w - btnW - 26), x + 10, y + 7, UiTheme.TEXT_PRIMARY, false);
+				g.text(font, font.plainSubstrByWidth(desc, w - btnW - 26), x + 10, y + 20, UiTheme.TEXT_MUTED, false);
+
+				UiRenderer.drawGlassCard(g, bx, by, btnW, 18, 4,
+					btnHover ? 0xFF164E63 : 0xFF0F273A,
+					btnHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+				g.centeredText(font, buttonText, bx + btnW / 2, by + 5, UiTheme.TEXT_PRIMARY);
+			}
+
+			@Override
+			public boolean mouseClicked(double mx, double my, int x, int y, int w) {
+				int btnW = Math.max(88, font.width(buttonText) + 16);
+				int bx = x + w - btnW - 10;
+				int by = y + 9;
+				if (UiRenderer.isHovered(mx, my, bx, by, btnW, 18)) {
+					onClick.run();
+					return true;
+				}
+				return false;
+			}
+		};
+	}
+}

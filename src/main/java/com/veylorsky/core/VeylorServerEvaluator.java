@@ -1,5 +1,6 @@
 package com.veylorsky.core;
 
+import com.veylorsky.skyblock.DungeonContextEvaluator;
 import com.veylorsky.util.GermanNumberParser;
 
 import java.util.List;
@@ -75,8 +76,9 @@ public final class VeylorServerEvaluator {
 			return ServerMode.OTHER_SERVER;
 		}
 
-		// Dungeon / Boss-Arena Marker (höchste Spezifität)
-		if (containsAny(text, "dungeon", "boss-arena", "bossarena", "boss arena", "etage", "run timer")) {
+		// Dungeon / Boss-Arena Marker (höchste Spezifität — niemals bei allgemeinen Server-Events wie „Festmahl der Zitadelle“)
+		if (!DungeonContextEvaluator.isNonDungeonServerEvent(text)
+			&& containsAny(text, "katakomben", "dungeon-run", "dungeon etage", "boss-arena", "bossarena", "boss arena", "run timer")) {
 			return ServerMode.VEYLOR_DUNGEON;
 		}
 

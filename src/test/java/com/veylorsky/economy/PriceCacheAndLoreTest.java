@@ -69,6 +69,39 @@ class PriceCacheAndLoreTest {
 	}
 
 	@Test
+	void isolatesVeylorMarketPlayerSellPriceFromBuyAndAuctionPrices(@TempDir Path tempDir) {
+		// Typisches Veylor /market-Item: Ankauf viel höher als Spieler-Verkaufspreis
+		LorePriceParser.ParsedLorePrices marketItem = LorePriceParser.parseLore(List.of(
+			"§7Ankaufpreis: §c500 Coins",
+			"§7Verkaufspreis: §a50 Coins",
+			"§aRechtsklick zum Verkaufen: 50 Coins"
+		), 1);
+		assertEquals(500.0, marketItem.bazaarBuy(), 0.01);
+		assertEquals(50.0, marketItem.marketSell(), 0.01);
+
+		// Unverkäufliches Item im Market darf keinen marketSell-Preis liefern
+		LorePriceParser.ParsedLorePrices unsellable = LorePriceParser.parseLore(List.of(
+			"§7Ankaufpreis: §c2.000 Coins",
+			"§cNicht verkaufbar"
+		), 1);
+		assertNull(unsellable.marketSell());
+		assertTrue(unsellable.markedUnsellable());
+
+		PriceCache cache = new PriceCache(tempDir);
+		cache.recordBazaarPrices("minecraft:iron_ingot", "Eisenbarren", "", 200.0, null);
+		cache.recordAuctionPrice("minecraft:iron_ingot", "Eisenbarren", "", 150.0);
+		PriceEntry onlyBuyAndAh = cache.find("minecraft:iron_ingot", "Eisenbarren", "", 24);
+		assertNotNull(onlyBuyAndAh);
+		// Niemals Ankauf- oder AH-Preis für Farming-Verkaufswert nutzen!
+		assertNull(onlyBuyAndAh.getMarketSellOnlyPrice());
+
+		cache.recordMarketSellPrice("minecraft:wheat", "Weizen", "", 50.0, false);
+		PriceEntry wheat = cache.find("minecraft:wheat", "Weizen", "", 24);
+		assertNotNull(wheat);
+		assertEquals(50.0, wheat.getMarketSellOnlyPrice(), 0.01);
+	}
+
+	@Test
 	void exportsAndRestoresConfigBackup(@TempDir Path tempDir) throws IOException {
 		ConfigManager cm = new ConfigManager(tempDir);
 		cm.load();

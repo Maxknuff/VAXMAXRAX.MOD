@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.2] - 2026-12-18
+
+### Hinzugefügt
+- **Zentrale Veylor-Wissensdatei (`docs/VEYLOR_SERVER_KNOWLEDGE.md`):** Verbindliche Referenz für Veylor-Befehle, Formeln, Blockwerte und verifizierte Mechaniken.
+- **Island-Level-Rechner & Blockwerte (`IslandLevelCalculator`, `IslandBlockValues`):** Kompakte Island-Level-Karte im Mod-Menü mit anpassbarem Ziellevel, exakter Formel (`floor(sqrt(Wert / 100))`, Zielwert `100 × L²`), Berechnung fehlender Diamantblöcke (`ceil(Fehlender Wert / 600)`), `/is level`-Button (ohne `/is calc`-Spam) und vollständiger 16-Blöcke-Wertetabelle.
+- **Session-System (`SessionManager`):** **Start Session**- und **Session beenden**-Buttons im Mod-Menü (und `/vs session start|stop`), sekundengenaue Zeitmessung, Reset aller Zähler auf 0 und automatisches Inaktivitäts-Ende nach 5 Minuten ohne neue XP.
+- **Aktives Pet (`PetTracker`, `PetEntityScanner`):** Automatische Erkennung aus eigenen Begleiter-/Hologramm-Entities (`ArmorStand`, `TextDisplay`, `OwnableEntity`), `/pets`-Menü und Chat-Meldungen (`Aktuelles Pet: <Name> – Level <Lv>`), geschützt vor Kampf-Mobs und fremden Pets, plus manuellem Scan-Button und `/vs pet`.
+
+### Behoben & Verbessert
+- **Veylor-Market Verkaufspreise & Aktive Farming-Rate (`LorePriceParser`, `PriceEntry`, `FarmingSessionTracker`):** Verwendet für die Farming-`Coins/Stunde`-Berechnung ausschließlich reale Spieler-Verkaufspreise aus `/market` (`marketSellPrice`) — niemals höhere Ankaufpreise, Player-Trades oder AH-Preise. Erkennt aktive Farming-Phasen anhand mehrerer Item-/Coin-Signale, pausiert nach ~2,5 Minuten Inaktivität und lässt die funktionierende `Inventory Value`- und `Mines`-Logik unberührt.
+- **Dynamische XP/h-Berechnung (`SkillTracker`):** Entfernt die künstliche `15s`-Fixkonstante und rechnet exakt nach `XP / tatsächlich vergangene Sekunden × 3600` (inkl. Same-Tick-Duplikatschutz).
+- **Spieler-Stats aufgeräumt (`PlayerStatsWidget`, `VeylorConfigScreen`):** Entfernt die redundante `Hotbar:`-Rohzeilenanzeige mit ungetrennten Zahlen; behält die ActionBar als Datenquelle für HP/Schutz/Mana/XP bei und formatiert Zahlen sauber mit Tausendertrennzeichen.
+- **Strenge Dungeon-Erkennung (`DungeonContextEvaluator`, `BossBarClassifier`, `VeylorServerEvaluator`):** Verhindert Verwechslungen mit Server-Events wie *„Festmahl der Zitadelle“* und blendet das Dungeon-Widget ohne verifizierten Dungeon-Kontext aus.
+
 ## [1.0.1] - 2026-12-18
 
 ### Behoben & Repariert

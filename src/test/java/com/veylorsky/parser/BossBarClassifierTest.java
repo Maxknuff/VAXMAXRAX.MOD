@@ -28,5 +28,9 @@ class BossBarClassifierTest {
 		// Unbekannte Leiste außerhalb eines Dungeons darf NICHT als Boss erfunden werden
 		BossBarClassifier.ClassifiedBar unknown = BossBarClassifier.classify("§7Wartezeit: 12s", 0.5f, false);
 		assertEquals(BossBarClassifier.BarKind.UNKNOWN, unknown.kind());
+
+		// Server-Events wie „Festmahl der Zitadelle“ dürfen niemals als Boss oder Dungeon gewertet werden
+		BossBarClassifier.ClassifiedBar feast = BossBarClassifier.classify("§d§lFestmahl der Zitadelle §7(Aktiv)", 0.85f, true);
+		assertEquals(BossBarClassifier.BarKind.SERVER_STATUS, feast.kind());
 	}
 }

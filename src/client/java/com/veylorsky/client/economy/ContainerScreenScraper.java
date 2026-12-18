@@ -5,6 +5,7 @@ import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.ModConfig;
 import com.veylorsky.economy.LorePriceParser;
 import com.veylorsky.economy.PriceCache;
+import com.veylorsky.skyblock.PetTracker;
 import com.veylorsky.skyblock.SkillTracker;
 import com.veylorsky.util.GermanNumberParser;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -54,12 +55,13 @@ public final class ContainerScreenScraper {
 		boolean isBazaar = title.contains("basar") || title.contains("bazaar")
 			|| title.contains("kaufauftrag") || title.contains("verkaufsauftrag") || title.contains("börse");
 		boolean isAuction = title.contains("auktion") || title.contains("auction") || AH_WORD_PATTERN.matcher(title).find();
-		boolean isMarket = title.contains("markt") || title.contains("market") || title.contains("shop")
-			|| title.contains("händler") || title.contains("itemwert") || title.contains("angebote");
+		boolean isMarket = !isAuction && !isBazaar && (title.contains("markt") || title.contains("market")
+			|| title.contains("shop") || title.contains("händler") || title.contains("itemwert") || title.contains("angebote"));
 		boolean isMarketMenu = isBazaar || isAuction || isMarket;
 		boolean isSkillMenu = title.contains("skill") || title.contains("fähigkeit");
+		boolean isPetMenu = title.contains("pet") || title.contains("haustier") || title.contains("begleiter");
 
-		if (!isMarketMenu && !isSkillMenu) {
+		if (!isMarketMenu && !isSkillMenu && !isPetMenu) {
 			return;
 		}
 
@@ -84,16 +86,21 @@ public final class ContainerScreenScraper {
 			String variantSig = ItemVariantHelper.computeVariantSignature(stack);
 
 			if (isMarketMenu && cfg.priceTrackingEnabled && cfg.autoScrapeMarketMenus) {
-				scrapeMarketItem(isBazaar, itemId, displayName, variantSig, stack.getCount(), lines);
+				scrapeMarketItem(isBazaar, isMarket, isAuction, itemId, displayName, variantSig, stack.getCount(), lines);
 			}
 			if (isSkillMenu && cfg.skillTrackerEnabled) {
 				scrapeSkillItem(displayName, lines);
+			}
+			if (isPetMenu && cfg.petTrackerEnabled) {
+				scrapePetItem(displayName, lines);
 			}
 		}
 	}
 
 	private void scrapeMarketItem(
 		boolean isBazaar,
+		boolean isMarket,
+		boolean isAuction,
 		String itemId,
 		String displayName,
 		String variantSig,
@@ -101,22 +108,60 @@ public final class ContainerScreenScraper {
 		List<String> lines
 	) {
 		LorePriceParser.ParsedLorePrices parsed = LorePriceParser.parseLore(lines, count);
-		if (!parsed.hasAny()) {
+		if (!parsed.hasAny() && !parsed.markedUnsellable()) {
 			return;
 		}
 		PriceCache cache = PriceCache.getInstance();
-		if (parsed.bazaarBuy() != null || parsed.bazaarSell() != null) {
-			cache.recordBazaarPrices(itemId, displayName, variantSig, parsed.bazaarBuy(), parsed.bazaarSell());
+		if (isMarket) {
+			// Im Veylor-Market ausschließlich den echten Spieler-Verkaufspreis für Farming speichern (niemals Ankauf-/AH-Preis!)
+			cache.recordMarketSellPrice(itemId, displayName, variantSig, parsed.marketSell(), parsed.markedUnsellable());
+			if (parsed.bazaarBuy() != null) {
+				cache.recordBazaarPrices(itemId, displayName, variantSig, parsed.bazaarBuy(), null);
+			}
+		} else if (isBazaar) {
+			if (parsed.bazaarBuy() != null || parsed.bazaarSell() != null) {
+				cache.recordBazaarPrices(itemId, displayName, variantSig, parsed.bazaarBuy(), parsed.bazaarSell());
+			}
+			if (parsed.auctionPrice() != null) {
+				cache.recordBazaarPrices(itemId, displayName, variantSig, parsed.auctionPrice(), null);
+			}
+		} else if (isAuction && parsed.auctionPrice() != null) {
+			cache.recordAuctionPrice(itemId, displayName, variantSig, parsed.auctionPrice());
 		}
+
 		if (parsed.itemwert() != null) {
 			cache.recordItemwert(itemId, displayName, variantSig, parsed.itemwert());
 		}
-		if (parsed.auctionPrice() != null) {
-			if (isBazaar) {
-				cache.recordBazaarPrices(itemId, displayName, variantSig, parsed.auctionPrice(), null);
-			} else {
-				cache.recordAuctionPrice(itemId, displayName, variantSig, parsed.auctionPrice());
+	}
+
+	private void scrapePetItem(String displayName, List<String> lines) {
+		boolean equipped = false;
+		for (String line : lines) {
+			String lower = GermanNumberParser.normalizeStyledUnicode(line).toLowerCase(Locale.ROOT);
+			if (lower.contains("ausgerüstet") || lower.contains("aktiviert")
+				|| lower.contains("bereits beschworen") || lower.contains("klicke zum einpacken")
+				|| lower.contains("klicke zum entfernen")) {
+				equipped = true;
+				break;
 			}
+		}
+		if (!equipped) {
+			return;
+		}
+		PetTracker.PetInfo parsed = PetTracker.parsePetText(displayName, null, "/pets-Menü");
+		if (parsed == null || parsed.level() == null) {
+			for (String line : lines) {
+				PetTracker.PetInfo lineParsed = PetTracker.parsePetText(line, null, "/pets-Menü");
+				if (lineParsed != null && lineParsed.level() != null) {
+					parsed = parsed != null
+						? new PetTracker.PetInfo(parsed.name(), lineParsed.level(), "/pets-Menü", System.currentTimeMillis())
+						: lineParsed;
+					break;
+				}
+			}
+		}
+		if (parsed != null) {
+			PetTracker.getInstance().updatePet(parsed.name(), parsed.level(), "/pets-Menü");
 		}
 	}
 

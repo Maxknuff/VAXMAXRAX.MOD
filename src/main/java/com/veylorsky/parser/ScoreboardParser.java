@@ -21,6 +21,7 @@ public final class ScoreboardParser {
 		Double coins,
 		Double bankCoins,
 		Double islandLevel,
+		Double islandValue,
 		String location,
 		String rank,
 		Integer onlinePlayers,
@@ -40,10 +41,26 @@ public final class ScoreboardParser {
 			String rawTimeOrDate,
 			List<String> cleanLines
 		) {
-			this(title, coins, bankCoins, islandLevel, location, rank, onlinePlayers, rawTimeOrDate, cleanLines, "", "");
+			this(title, coins, bankCoins, islandLevel, null, location, rank, onlinePlayers, rawTimeOrDate, cleanLines, "", "");
 		}
 
-		public static final ParsedScoreboard EMPTY = new ParsedScoreboard("", null, null, null, "", "", null, "", List.of(), "", "");
+		public ParsedScoreboard(
+			String title,
+			Double coins,
+			Double bankCoins,
+			Double islandLevel,
+			String location,
+			String rank,
+			Integer onlinePlayers,
+			String rawTimeOrDate,
+			List<String> cleanLines,
+			String coinMatchReason,
+			String bankMatchReason
+		) {
+			this(title, coins, bankCoins, islandLevel, null, location, rank, onlinePlayers, rawTimeOrDate, cleanLines, coinMatchReason, bankMatchReason);
+		}
+
+		public static final ParsedScoreboard EMPTY = new ParsedScoreboard("", null, null, null, null, "", "", null, "", List.of(), "", "");
 	}
 
 	private ScoreboardParser() {
@@ -52,7 +69,7 @@ public final class ScoreboardParser {
 	public static ParsedScoreboard parse(String rawTitle, List<String> rawLines) {
 		String title = GermanNumberParser.stripFormatting(rawTitle);
 		if (rawLines == null || rawLines.isEmpty()) {
-			return new ParsedScoreboard(title, null, null, null, "", "", null, "", List.of(), "Keine Scoreboard-Zeilen vorhanden", "");
+			return new ParsedScoreboard(title, null, null, null, null, "", "", null, "", List.of(), "Keine Scoreboard-Zeilen vorhanden", "");
 		}
 
 		List<String> cleanLines = new ArrayList<>(rawLines.size());
@@ -66,6 +83,7 @@ public final class ScoreboardParser {
 		Double coins = null;
 		Double bankCoins = null;
 		Double islandLevel = null;
+		Double islandValue = null;
 		String location = "";
 		String rank = "";
 		Integer onlinePlayers = null;
@@ -103,7 +121,14 @@ public final class ScoreboardParser {
 				}
 			}
 
-			// 3. Insel-Level / Island Level
+			// 3. Insel-Wert & Insel-Level / Island Level
+			if (islandValue == null && isIslandValueLabel(lower)) {
+				OptionalDouble val = extractValueSameOrNextLine(normalized, cleanLines, i);
+				if (val.isPresent()) {
+					islandValue = val.getAsDouble();
+					continue;
+				}
+			}
 			if (islandLevel == null && isIslandLevelLabel(lower)) {
 				OptionalDouble val = extractValueSameOrNextLine(normalized, cleanLines, i);
 				if (val.isPresent()) {
@@ -190,7 +215,7 @@ public final class ScoreboardParser {
 		}
 
 		return new ParsedScoreboard(
-			title, coins, bankCoins, islandLevel, location, rank, onlinePlayers,
+			title, coins, bankCoins, islandLevel, islandValue, location, rank, onlinePlayers,
 			rawTimeOrDate, List.copyOf(cleanLines), coinMatchReason, bankMatchReason
 		);
 	}
@@ -237,6 +262,12 @@ public final class ScoreboardParser {
 
 	private static boolean isBankLabel(String lower) {
 		return lower.contains("bank") || lower.contains("tresor") || lower.contains("clanbank") || lower.contains("clan-bank");
+	}
+
+	private static boolean isIslandValueLabel(String lower) {
+		return lower.contains("inselwert") || lower.contains("insel-wert")
+			|| lower.contains("insel wert") || lower.contains("island value")
+			|| lower.contains("island worth") || lower.contains("is-wert");
 	}
 
 	private static boolean isIslandLevelLabel(String lower) {

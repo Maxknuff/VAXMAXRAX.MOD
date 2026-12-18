@@ -33,16 +33,19 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Veylor Resource-Pack-Unterstützung:** Prüft Glyphen gegen das aktiv geladene Server-Resource-Pack, behält native Schriftart-`Component`s bei und verhindert leere Kästchen (`▯`) in HUD und Menüs.
 - **Kompaktes Mining-HUD:** Zeigt optional den erkannten Mining-Fortschritt dezent und ohne Animationen an (z. B. `Mine: 73 %`), frei verschiebbar im HUD-Editor.
 - **Obere Statusanzeigen & BossBar-Trennung:** Erkennt ausgerüstete Pets, Mining-/Skill-Fortschritt und Server-Status separat, sodass sie niemals mit echten Bossgegnern verwechselt werden.
-- **Hotbar- & ActionBar-Analyse:** Liest Leben, Verteidigung, Mana, Skill-XP, Pet-XP und weitere Statusinfos über der Hotbar zuverlässig aus.
-- **Spieler-Statistiken:** Live-Anzeige von Leben, Verteidigung, Mana/Energie (sofern per ActionBar gesendet), Latenz (`ms`) und FPS.
-- **Skills & XP/h-Tracker:** Erfasst Skill-XP aus ActionBar-Meldungen, Level-Ups aus dem Chat und detaillierte Werte direkt aus geöffneten `/skills`-Menüs inklusive live berechneter `XP/h`-Rate.
+- **ActionBar-Datenquelle für Spieler-Stats:** Liest Leben, Schutz, Mana und Skill-XP zuverlässig aus der ActionBar und stellt alle Werte im sauberen `Spieler-Stats`-Widget mit Tausendertrennzeichen dar.
+- **Skills & sekundengenaues Session-System:** Start-/Stop-Schaltfläche (`Start Session` / `Session beenden`) direkt im Mod-Menü mit dynamischer Rate (`XP / vergangene Sekunden × 3600`, ohne künstliche Zeitkonstanten) und automatischem Inaktivitäts-Ende nach 5 Minuten.
+- **Island Level Rechner:** Berechnung über `Level = floor(sqrt(Wert / 100))`, Zielwert `100 × L²`, fehlender Wert und benötigte Diamantblöcke (`ceil(Fehlender Wert / 600)`), konfigurierbares Ziellevel, `/is level`-Abruf und vollständige 16-Blöcke-Wertetabelle (nur bei real vorhandenem Inselwert).
+- **Aktives Pet (`PetTracker`):** Erkennt dein eigenes aktives Pet automatisch aus sicheren Begleiter-/Hologramm-Entities, `/pets`-Menü und Chat (z. B. `Aktuelles Pet: Skelett – Level 9`) sowie über den manuellen Scan-Button und `/vs pet`.
+- **Strenge Dungeon-Erkennung:** Trennt echte Dungeon-Runs sauber von Server-Events wie *„Festmahl der Zitadelle“*.
 - **Slayer- & Auftrags-Tracker:** Aktiviert sich erst nach mindestens zwei zusammengehörigen Slayer-Meldungen innerhalb des Zeitfensters (verhindert Fehlauslösungen durch einzelne Chat-Zeilen) und setzt sich bei Inaktivität zurück.
 
-### Wirtschaft, Basar, Auktionshaus & Itemwerte
+### Wirtschaft, Market, Farming, Basar, Auktionshaus & Itemwerte
+- **Market-Verkaufspreise & Aktive Farming-Rate:** Nutzt für die Farming-`Coins/Stunde`-Berechnung ausschließlich reale Spieler-Verkaufspreise aus dem Veylor `/market` (niemals höhere Ankaufpreise, Player-Trades oder AH-Preise) sowie einen zeitlichen Aktivitätsfilter, der im Leerlauf (~2,5 Min.) pausiert.
 - **Passiver Markt-Scraper:** Liest beim Öffnen von `/bazaar`, `/ah`, `/market` oder `/shop` reale Kauf-/Verkaufspreise und niedrigste Sofortkaufpreise aus den Item-Lores aus.
 - **`/itemwert`-Erfassung:** Erkennt Durchschnittspreis-Antworten von `/itemwert` im Chat und speichert sie automatisch lokal.
 - **Erweiterte Tooltips:** Zeigt erfasste Basar-, AH- und `/itemwert`-Preise inklusive Alter der Daten (z. B. `vor 4m`) sowie automatischem Stack-Gesamtwert.
-- **Session-Profit & Inventarwert:** Verfolgt reale Einnahmen/Ausgaben aus dem Chat, berechnet Netto-Gewinn und `Coins/h` und summiert den Wert aller erfassten Items im Inventar oder offenen Containern.
+- **Session-Profit & Inventarwert:** Verfolgt reale Einnahmen/Ausgaben aus dem Chat, berechnet Netto-Gewinn und `Coins/h` und summiert den Wert aller erfassten Items im Inventar oder offenen Containern (unverändert stabil).
 
 ### Dungeons & Boss-Arena
 - **Automatischer Run-Timer:** Erkennt Dungeon- und Boss-Arena-Starts über Chat, Titel und Scoreboard (auch manuell per `/vs dungeon start|stop` steuerbar).
@@ -74,7 +77,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 1. Installiere **Minecraft 26.3** mit dem **Fabric Loader (`>= 0.20.1`)**.
 2. Lade die passende **Fabric API (`0.169.4+26.3` oder neuer)** in deinen `mods/`-Ordner.
-3. Lege die Datei `veylor-skyblock-mod-1.0.1.jar` in deinen `.minecraft/mods/`-Ordner.
+3. Lege die Datei `veylor-skyblock-mod-1.0.2.jar` in deinen `.minecraft/mods/`-Ordner.
 4. Starte Minecraft über das Fabric-Profil (Java 25 erforderlich).
 
 ---
@@ -97,6 +100,9 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 - `/vs hud` — Öffnet den interaktiven HUD-Editor
 - `/vs quick` — Öffnet das Schnellmenü
 - `/vs status` — Zeigt den aktuellen Veylor-Modus, Preis-Cache-Größe und Session-Profit im Chat
+- `/vs session start` / `/vs session stop` — Startet oder beendet eine sekundengenaue Tracking-Session
+- `/vs island [ziellevel]` — Zeigt den aktuellen Island-Level-Fortschritt und benötigte Diamantblöcke
+- `/vs pet` — Sucht manuell nach deinem aktiven Pet und zeigt es im Chat an
 - `/vs debug scoreboard` — Zeigt die live empfangenen Scoreboard-Zeilen, Quelle, Objective-Namen und Coin-Erkennungsgrund im Chat & Log
 - `/vs backup` — Erstellt sofort ein Konfigurations-Backup
 - `/vs dungeon start` / `/vs dungeon stop` — Startet oder beendet den lokalen Dungeon-Timer manuell
@@ -118,6 +124,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 ## Projektstruktur & Dokumentation
 
+- [Veylor Server-Wissensdatei](docs/VEYLOR_SERVER_KNOWLEDGE.md)
 - [Architektur & Module](docs/ARCHITECTURE.md)
 - [Konfigurations-Referenz](docs/CONFIGURATION.md)
 - [Änderungsprotokoll (Changelog)](CHANGELOG.md)
@@ -133,7 +140,7 @@ Voraussetzung: **JDK 25**.
 ```
 
 Die fertige Mod-JAR liegt anschließend unter:
-`build/libs/veylor-skyblock-mod-1.0.1.jar`
+`build/libs/veylor-skyblock-mod-1.0.2.jar`
 
 Tests ausführen:
 

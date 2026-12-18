@@ -6,6 +6,7 @@ import com.veylorsky.client.mixin.BossHealthOverlayAccessor;
 import com.veylorsky.client.mixin.PlayerTabOverlayAccessor;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.ModConfig;
+import com.veylorsky.economy.FarmingSessionTracker;
 import com.veylorsky.economy.PriceCache;
 import com.veylorsky.economy.PriceEntry;
 import com.veylorsky.economy.ProfitTracker;
@@ -13,12 +14,17 @@ import com.veylorsky.parser.ActionBarParser;
 import com.veylorsky.parser.BossBarClassifier;
 import com.veylorsky.parser.ChatMessageParser;
 import com.veylorsky.parser.ScoreboardParser;
+import com.veylorsky.skyblock.DungeonContextEvaluator;
 import com.veylorsky.skyblock.DungeonTracker;
+import com.veylorsky.skyblock.IslandLevelCalculator;
+import com.veylorsky.skyblock.PetTracker;
+import com.veylorsky.skyblock.SessionManager;
 import com.veylorsky.skyblock.SkillTracker;
 import com.veylorsky.skyblock.SlayerAndQuestTracker;
 import com.veylorsky.util.GermanNumberParser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.LerpingBossEvent;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -39,6 +45,7 @@ import net.minecraft.world.scores.Scoreboard;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -123,6 +130,19 @@ public final class LiveGameDataTracker {
 	private double inventoryRealValue = 0.0;
 	private int inventoryPricedItemsCount = 0;
 
+	// Farming-Inventar-Delta & Coin-Delta (für echte Market-Verkaufspreis-Rate)
+	private final Map<String, Integer> lastInventoryCounts = new HashMap<>();
+	private final Map<String, String[]> lastInventoryMeta = new HashMap<>();
+	private boolean inventoryBaselineReady = false;
+	private boolean wasContainerScreenOpen = false;
+	private Double previousScoreboardCoins = null;
+	private long lastDirectCoinEventMs = 0L;
+
+	// Duplikat-Schutz für ActionBar-Pakete & Pet-Scanner
+	private String lastActionBarRaw = "";
+	private long lastActionBarRawMs = 0L;
+	private final PetEntityScanner petScanner = new PetEntityScanner();
+
 	public static LiveGameDataTracker getInstance() {
 		return INSTANCE;
 	}
@@ -167,13 +187,44 @@ public final class LiveGameDataTracker {
 			tabHeader,
 			tabFooter
 		);
+		long now = System.currentTimeMillis();
 		readBossBars(mc);
 		computeInventoryValue(mc);
-		SlayerAndQuestTracker.getInstance().expireIfInactive(System.currentTimeMillis());
+		trackFarmingAndCoinDeltas(mc, now);
+		if (tickCounter % 20 == 0 && ConfigManager.getInstance().getConfig().petTrackerEnabled
+			&& VeylorServerDetector.getInstance().areServerFeaturesActive()) {
+			petScanner.scan(mc, false);
+		}
+		SessionManager.getInstance().checkInactivityTimeout(now);
+		FarmingSessionTracker.getInstance().tick(now);
+		SlayerAndQuestTracker.getInstance().expireIfInactive(now);
 
 		if (tickCounter % 200 == 0) {
 			PriceCache.getInstance().saveIfDirty();
 		}
+	}
+
+	/**
+	 * Startet eine komplette Mess-Session (XP, Coins, Farming-Rate) mit sekundengenauer Startzeit.
+	 */
+	public void startFullSession() {
+		long now = System.currentTimeMillis();
+		SessionManager.getInstance().startSession(now);
+		SkillTracker.getInstance().resetSessionCountersKeepLevels(now);
+		ProfitTracker.getInstance().resetSession();
+		FarmingSessionTracker.getInstance().resetSession();
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && mc.player != null) {
+			snapshotInventoryForFarming(mc, true);
+		}
+	}
+
+	public void endFullSession() {
+		SessionManager.getInstance().endSession(false, System.currentTimeMillis());
+	}
+
+	public boolean refreshPetNow(Minecraft mc) {
+		return petScanner.scan(mc, true);
 	}
 
 	public void onDisconnect() {
@@ -207,6 +258,19 @@ public final class LiveGameDataTracker {
 		otherStatusComponents.clear();
 		inventoryRealValue = 0.0;
 		inventoryPricedItemsCount = 0;
+		lastInventoryCounts.clear();
+		lastInventoryMeta.clear();
+		inventoryBaselineReady = false;
+		wasContainerScreenOpen = false;
+		previousScoreboardCoins = null;
+		lastDirectCoinEventMs = 0L;
+		lastActionBarRaw = "";
+		lastActionBarRawMs = 0L;
+		petScanner.reset();
+		PetTracker.getInstance().clear();
+		IslandLevelCalculator.getInstance().reset();
+		SessionManager.getInstance().resetAll();
+		FarmingSessionTracker.getInstance().resetSession();
 		VeylorServerDetector.getInstance().reset();
 		SlayerAndQuestTracker.getInstance().reset();
 		PriceCache.getInstance().saveIfDirty();
@@ -222,8 +286,13 @@ public final class LiveGameDataTracker {
 		}
 
 		String raw = message.getString();
-		ActionBarParser.ParsedActionBar parsed = ActionBarParser.parse(raw);
 		long now = System.currentTimeMillis();
+		if (raw.equals(lastActionBarRaw) && (now - lastActionBarRawMs) < 60L) {
+			return;
+		}
+		lastActionBarRaw = raw;
+		lastActionBarRawMs = now;
+		ActionBarParser.ParsedActionBar parsed = ActionBarParser.parse(raw);
 
 		if (parsed.health() != null && parsed.maxHealth() != null) {
 			this.liveHealth = parsed.health();
@@ -256,10 +325,14 @@ public final class LiveGameDataTracker {
 
 		boolean serverActive = VeylorServerDetector.getInstance().areServerFeaturesActive();
 		if (serverActive && cfg.skillTrackerEnabled && parsed.skillName() != null && parsed.skillXpGain() != null) {
-			SkillTracker.getInstance().recordXpGain(parsed.skillName(), parsed.skillXpGain(), parsed.skillProgressText());
+			SkillTracker.getInstance().recordXpGain(parsed.skillName(), parsed.skillXpGain(), parsed.skillProgressText(), now);
 		}
 		if (serverActive && cfg.profitTrackerEnabled && parsed.coinGain() != null && parsed.coinGain() > 0) {
 			ProfitTracker.getInstance().recordIncome(parsed.coinGain(), parsed.coinSource(), GermanNumberParser.stripFormatting(raw));
+			if (cfg.farmingRateEnabled) {
+				FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(parsed.coinGain(), now);
+				lastDirectCoinEventMs = now;
+			}
 		}
 	}
 
@@ -277,15 +350,20 @@ public final class LiveGameDataTracker {
 		if (!cfg.dungeonTrackerEnabled || !VeylorServerDetector.getInstance().isOnVeylor()) {
 			return;
 		}
+		if (DungeonContextEvaluator.isNonDungeonServerEvent(clean)) {
+			return;
+		}
 		String lower = clean.toLowerCase(Locale.ROOT);
-		if (lower.contains("dungeon") || lower.contains("boss-arena") || lower.contains("boss arena")) {
-			if (lower.contains("abgeschlossen") || lower.contains("sieg") || lower.contains("besiegt")) {
-				DungeonTracker.getInstance().endRun(true);
-			} else if (lower.contains("fehlgeschlagen") || lower.contains("niederlage")) {
-				DungeonTracker.getInstance().endRun(false);
-			} else if (cfg.autoStartDungeonTimer && !DungeonTracker.getInstance().isRunActive()) {
-				DungeonTracker.getInstance().startRun(clean);
+		if (DungeonContextEvaluator.isExplicitDungeonStartMessage(clean)) {
+			if (cfg.autoStartDungeonTimer && !DungeonTracker.getInstance().isRunActive()) {
+				DungeonTracker.getInstance().startRun(clean, true);
 			}
+		} else if ((lower.contains("dungeon") || lower.contains("boss-arena") || lower.contains("boss arena"))
+			&& (lower.contains("abgeschlossen") || lower.contains("sieg"))) {
+			DungeonTracker.getInstance().endRun(true);
+		} else if ((lower.contains("dungeon") || lower.contains("boss-arena") || lower.contains("boss arena"))
+			&& (lower.contains("fehlgeschlagen") || lower.contains("niederlage"))) {
+			DungeonTracker.getInstance().endRun(false);
 		}
 	}
 
@@ -331,11 +409,38 @@ public final class LiveGameDataTracker {
 			case COIN_INCOME -> {
 				if (cfg.profitTrackerEnabled && event.amount() != null) {
 					ProfitTracker.getInstance().recordIncome(event.amount(), event.subject(), event.detail());
+					String srcLower = event.subject() == null ? "" : event.subject().toLowerCase(Locale.ROOT);
+					if (cfg.farmingRateEnabled && !srcLower.contains("auktion") && !srcLower.contains("trade") && !srcLower.contains("handel")) {
+						FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(event.amount(), System.currentTimeMillis());
+						lastDirectCoinEventMs = System.currentTimeMillis();
+					}
 				}
 			}
 			case COIN_EXPENSE -> {
 				if (cfg.profitTrackerEnabled && event.amount() != null) {
 					ProfitTracker.getInstance().recordExpense(event.amount(), event.subject(), event.detail());
+				}
+			}
+			case ISLAND_LEVEL_INFO -> IslandLevelCalculator.getInstance().updateFromChat(event.level(), event.amount(), clean);
+			case PET_SUMMON -> {
+				if (cfg.petTrackerEnabled) {
+					PetTracker.PetInfo parsed = PetTracker.parsePetText(event.subject(), null, "Chat");
+					if (parsed != null) {
+						Integer lvl = event.level() != null ? event.level() : parsed.level();
+						PetTracker.getInstance().updatePet(parsed.name(), lvl, "Chat");
+					} else {
+						PetTracker.getInstance().updatePet(event.subject(), event.level(), "Chat");
+					}
+				}
+			}
+			case PET_DESPAWN -> {
+				if (cfg.petTrackerEnabled) {
+					PetTracker.getInstance().clear();
+				}
+			}
+			case PET_LEVEL_UP -> {
+				if (cfg.petTrackerEnabled && event.level() != null) {
+					PetTracker.getInstance().updateLevelForCurrentPet(event.subject(), event.level(), "Chat-LevelUp");
 				}
 			}
 			case SKILL_LEVEL_UP -> {
@@ -345,7 +450,7 @@ public final class LiveGameDataTracker {
 			}
 			case DUNGEON_START -> {
 				if (cfg.dungeonTrackerEnabled && cfg.autoStartDungeonTimer) {
-					DungeonTracker.getInstance().startRun(event.subject());
+					DungeonTracker.getInstance().startRun(event.subject(), true);
 				}
 			}
 			case DUNGEON_END -> {
@@ -461,6 +566,15 @@ public final class LiveGameDataTracker {
 		String rawTitle = sidebar.getDisplayName().getString();
 		this.rawScoreboardLines = List.copyOf(lines);
 		this.scoreboardData = ScoreboardParser.parse(rawTitle, lines);
+		IslandLevelCalculator.getInstance().updateFromScoreboard(scoreboardData.islandLevel(), scoreboardData.islandValue());
+
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+		if (cfg.dungeonTrackerEnabled && cfg.autoStartDungeonTimer
+			&& DungeonContextEvaluator.isScoreboardInDungeon(rawTitle, scoreboardData.location(), lines)
+			&& !DungeonTracker.getInstance().isRunActive()) {
+			String runName = !scoreboardData.location().isBlank() ? scoreboardData.location() : rawTitle;
+			DungeonTracker.getInstance().startRun(GermanNumberParser.stripFormatting(runName), true);
+		}
 
 		this.diagnosticSnapshot = new ScoreboardDiagnosticSnapshot(
 			System.currentTimeMillis(),
@@ -593,7 +707,7 @@ public final class LiveGameDataTracker {
 		BossBarClassifier.ClassifiedBar activeTrueBoss = null;
 
 		if (events != null && !events.isEmpty()) {
-			boolean dungeonActive = DungeonTracker.getInstance().isRunActive();
+			boolean dungeonActive = DungeonTracker.getInstance().hasVerifiedActiveDungeon();
 			for (LerpingBossEvent event : events.values()) {
 				Component nameComp = event.getName() != null ? event.getName() : Component.empty();
 				String rawTitle = nameComp.getString();
@@ -602,6 +716,12 @@ public final class LiveGameDataTracker {
 					case PET -> {
 						activePetBar = classified;
 						activePetComponent = nameComp;
+						if (cfg.petTrackerEnabled && !PetTracker.getInstance().hasVerifiedPet()) {
+							PetTracker.PetInfo barPet = PetTracker.parsePetText(classified.label(), mc.player != null ? mc.player.getName().getString() : null, "BossBar");
+							if (barPet != null) {
+								PetTracker.getInstance().updatePet(barPet.name(), barPet.level(), "StatusBar");
+							}
+						}
 					}
 					case MINING_PROGRESS -> {
 						activeMiningBar = classified;
@@ -612,7 +732,7 @@ public final class LiveGameDataTracker {
 						activeServerStatusComponent = nameComp;
 					}
 					case BOSS -> {
-						if (activeTrueBoss == null) {
+						if (dungeonActive && activeTrueBoss == null && !DungeonContextEvaluator.isNonDungeonServerEvent(classified.label())) {
 							activeTrueBoss = classified;
 						}
 					}
@@ -624,7 +744,7 @@ public final class LiveGameDataTracker {
 			}
 		}
 
-		if (cfg.dungeonTrackerEnabled && activeTrueBoss != null) {
+		if (cfg.dungeonTrackerEnabled && DungeonTracker.getInstance().hasVerifiedActiveDungeon() && activeTrueBoss != null) {
 			DungeonTracker.getInstance().updateBoss(activeTrueBoss.label(), activeTrueBoss.progress());
 		} else {
 			DungeonTracker.getInstance().clearBoss();
@@ -673,6 +793,84 @@ public final class LiveGameDataTracker {
 		}
 		this.inventoryRealValue = total;
 		this.inventoryPricedItemsCount = priced;
+	}
+
+	private void trackFarmingAndCoinDeltas(Minecraft mc, long now) {
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+		if (!cfg.farmingRateEnabled || !VeylorServerDetector.getInstance().areServerFeaturesActive() || mc.player == null) {
+			return;
+		}
+		boolean inContainer = mc.gui != null && mc.gui.screen() instanceof AbstractContainerScreen<?>;
+		if (inContainer) {
+			// Beim Öffnen von Truhen/Basar/Mines-Lager nur Basis-Snapshot aktualisieren, niemals Auslagerungen als Farming werten
+			wasContainerScreenOpen = true;
+			snapshotInventoryForFarming(mc, true);
+			if (scoreboardData.coins() != null) {
+				previousScoreboardCoins = scoreboardData.coins();
+			}
+			return;
+		}
+		if (!inventoryBaselineReady || wasContainerScreenOpen) {
+			wasContainerScreenOpen = false;
+			snapshotInventoryForFarming(mc, true);
+		} else {
+			snapshotInventoryForFarming(mc, false);
+			// Prüfe Zugewinne gegenüber aktuellem Inventory-Snapshot (in snapshotInventoryForFarming bereits berechnet)
+		}
+
+		Double curCoins = scoreboardData.coins();
+		if (curCoins != null) {
+			if (previousScoreboardCoins != null) {
+				double delta = curCoins - previousScoreboardCoins;
+				// Plausible einzelne Abbau-/Farming-Belohnung ohne gerade verarbeitetes Chat/ActionBar-Duplikat
+				if (delta > 0.01 && delta < 5_000_000.0 && (now - lastDirectCoinEventMs) > 1_500L) {
+					FarmingSessionTracker.getInstance().recordDirectFarmingCoinGain(delta, now);
+					ProfitTracker.getInstance().recordIncome(delta, "Farming/Mines", "Scoreboard-Zugewinn");
+				}
+			}
+			previousScoreboardCoins = curCoins;
+		}
+	}
+
+	private void snapshotInventoryForFarming(Minecraft mc, boolean baselineOnly) {
+		Inventory inv = mc.player.getInventory();
+		Map<String, Integer> currentCounts = new HashMap<>();
+		Map<String, String[]> currentMeta = new HashMap<>();
+
+		for (int i = 0; i < inv.getContainerSize(); i++) {
+			ItemStack stack = inv.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+			String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+			String name = stack.getHoverName().getString();
+			String variantSig = ItemVariantHelper.computeVariantSignature(stack);
+			String compositeKey = itemId + "|" + name + "|" + variantSig;
+			currentCounts.merge(compositeKey, stack.getCount(), Integer::sum);
+			currentMeta.putIfAbsent(compositeKey, new String[]{itemId, name, variantSig});
+		}
+
+		if (!baselineOnly && inventoryBaselineReady) {
+			PriceCache cache = PriceCache.getInstance();
+			int maxAge = ConfigManager.getInstance().getConfig().priceCacheMaxAgeHours;
+			long now = System.currentTimeMillis();
+			for (Map.Entry<String, Integer> e : currentCounts.entrySet()) {
+				int prev = lastInventoryCounts.getOrDefault(e.getKey(), 0);
+				int delta = e.getValue() - prev;
+				if (delta > 0 && delta <= 2304) {
+					String[] meta = currentMeta.get(e.getKey());
+					PriceEntry priceEntry = cache.find(meta[0], meta[1], meta[2], maxAge);
+					Double marketSell = priceEntry != null ? priceEntry.getMarketSellOnlyPrice() : null;
+					FarmingSessionTracker.getInstance().recordItemGained(meta[1], delta, marketSell, now);
+				}
+			}
+		}
+
+		lastInventoryCounts.clear();
+		lastInventoryCounts.putAll(currentCounts);
+		lastInventoryMeta.clear();
+		lastInventoryMeta.putAll(currentMeta);
+		inventoryBaselineReady = true;
 	}
 
 	public ScoreboardParser.ParsedScoreboard getScoreboardData() {

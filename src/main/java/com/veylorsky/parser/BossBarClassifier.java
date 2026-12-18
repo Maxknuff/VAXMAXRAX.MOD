@@ -1,5 +1,6 @@
 package com.veylorsky.parser;
 
+import com.veylorsky.skyblock.DungeonContextEvaluator;
 import com.veylorsky.util.GermanNumberParser;
 
 import java.util.Locale;
@@ -46,8 +47,8 @@ public final class BossBarClassifier {
 			return new ClassifiedBar(BarKind.PET, clean, clean, clamped);
 		}
 
-		// 2. Server-Statusanzeigen, Booster, Events, Ankündigungen (vor Skill/Mining prüfen, z. B. "2x Skill-Booster")
-		if (isServerStatusBar(lower)) {
+		// 2. Server-Statusanzeigen, Booster, Events (z. B. „Festmahl der Zitadelle“), Ankündigungen
+		if (isServerStatusBar(lower) || DungeonContextEvaluator.isNonDungeonServerEvent(clean)) {
 			return new ClassifiedBar(BarKind.SERVER_STATUS, clean, clean, clamped);
 		}
 
@@ -93,18 +94,22 @@ public final class BossBarClassifier {
 		return containsAny(lower,
 			"veylor", "willkommen", "welcome", "booster", "boost", "restart", "neustart",
 			"wartung", "vote", "rabatt", "sale", "ankündigung", "news", "event:",
+			"festmahl", "zitadelle", "festival", "feast", "turnier", "wettbewerb",
 			"doppelte", "2x ", "3x ", "fly", "flugzeit", "online", "discord.gg");
 	}
 
 	private static boolean isTrueBossBar(String lower, boolean dungeonRunActive) {
+		if (!dungeonRunActive) {
+			// Ohne verifizierten aktiven Dungeon keine beliebigen Server-Bars als Boss anzeigen
+			return containsAny(lower, "dungeon-boss", "etagen-boss", "endboss");
+		}
 		if (containsAny(lower,
 			"boss", "wächter", "wachter", "drache", "dragon", "wither", "titan",
 			"könig", "koenig", "dämon", "demon", "lord", "oberhaupt", "riese",
 			"leviathan", "krake", "koloss", "necromancer", "enderdrache", "hp", "❤", "♥")) {
 			return true;
 		}
-		// Wenn bereits ein Dungeon-Run aktiv ist und es weder Pet, Mining noch Server-Status ist
-		return dungeonRunActive;
+		return true;
 	}
 
 	private static boolean containsAny(String text, String... needles) {

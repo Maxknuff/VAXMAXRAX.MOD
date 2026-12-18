@@ -10,12 +10,17 @@ import com.veylorsky.client.hud.HudWidget;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.HudWidgetConfig;
 import com.veylorsky.config.ModConfig;
+import com.veylorsky.economy.FarmingSessionTracker;
 import com.veylorsky.economy.PriceCache;
 import com.veylorsky.economy.PriceEntry;
 import com.veylorsky.economy.ProfitTracker;
 import com.veylorsky.parser.BossBarClassifier;
 import com.veylorsky.parser.ScoreboardParser;
 import com.veylorsky.skyblock.DungeonTracker;
+import com.veylorsky.skyblock.IslandBlockValues;
+import com.veylorsky.skyblock.IslandLevelCalculator;
+import com.veylorsky.skyblock.PetTracker;
+import com.veylorsky.skyblock.SessionManager;
 import com.veylorsky.skyblock.SkillTracker;
 import com.veylorsky.util.GermanNumberParser;
 import com.veylorsky.util.NumberFormatter;
@@ -55,7 +60,7 @@ public final class VeylorConfigScreen extends Screen {
 		HUD("HUD & Design", "Widgets, Transparenz, Farben & HUD-Editor"),
 		ECONOMY("Wirtschaft & Basar", "Preistracker, Basar/AH & Cache-Browser"),
 		DUNGEONS("Dungeons & Bosse", "Run-Timer, Boss-HP & Run-Historie"),
-		SKILLS("Skills & Slayer", "XP/h-Tracking, Skills & Aufträge"),
+		SKILLS("Skills, Insel & Pets", "Session-XP, Island-Level, Pets & Slayer"),
 		INVENTORY("Inventar & Tooltips", "Tooltips, Inventarsuche & Item-Schutz"),
 		CHAT("Chat & Shortcuts", "Chat-Filter, Duplikate & Schnellmenü"),
 		BACKUP("Backup & Reset", "Sicherung, Import/Export & Zurücksetzen");
@@ -239,6 +244,8 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.autoRecordItemwert, v -> cfg.autoRecordItemwert = v));
 		allSettings.add(toggle(Category.ECONOMY, "Session-Gewinn & Verlust verfolgen", "Berechnet Netto-Gewinn und Coins/Stunde aus realen Transaktionen.",
 			() -> cfg.profitTrackerEnabled, v -> cfg.profitTrackerEnabled = v));
+		allSettings.add(toggle(Category.ECONOMY, "Aktive Farming-Rate (Veylor Market)", "Berechnet Coins/h ausschließlich aus realen Market-Verkaufspreisen bei aktivem Farming.",
+			() -> cfg.farmingRateEnabled, v -> cfg.farmingRateEnabled = v));
 		allSettings.add(slider(Category.ECONOMY, "Preis-Cache Gültigkeit (Stunden)", "Maximales Alter gespeicherter Preise für Tooltips und Bewertungen.",
 			1, 168, 1, () -> cfg.priceCacheMaxAgeHours, v -> cfg.priceCacheMaxAgeHours = (int) Math.round(v),
 			v -> Math.round(v) + " Std."));
@@ -260,7 +267,7 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.autoStartDungeonTimer, v -> cfg.autoStartDungeonTimer = v));
 		allSettings.add(toggle(Category.DUNGEONS, "Obere Statusbars & BossBars klassifizieren", "Trennt Pets, Mining-Fortschritt, Server-Status und echte Bosse sauber.",
 			() -> cfg.bossBarTrackingEnabled, v -> cfg.bossBarTrackingEnabled = v));
-		allSettings.add(toggle(Category.DUNGEONS, "Hotbar- / ActionBar-Analyse aktiv", "Liest RPG-Stats, Skill-XP, Pet-XP und Statusinfos über der Hotbar aus.",
+		allSettings.add(toggle(Category.DUNGEONS, "ActionBar-Analyse (HP / Schutz / XP)", "Liest Leben, Schutz, Mana und Skill-XP über der Hotbar (ohne Rohzeilen-Anzeige).",
 			() -> cfg.hotbarTrackingEnabled, v -> cfg.hotbarTrackingEnabled = v));
 		allSettings.add(toggle(Category.DUNGEONS, "Dungeon-Run-Historie speichern", "Sichert abgeschlossene Runs lokal in dungeon_history.json.",
 			() -> cfg.recordDungeonHistory, v -> cfg.recordDungeonHistory = v));
@@ -276,12 +283,42 @@ public final class VeylorConfigScreen extends Screen {
 				rebuildSettings();
 			}));
 
-		// --- SKILLS & SLAYER ---
+		// --- SKILLS, INSEL & PETS ---
+		allSettings.add(action(Category.SKILLS, "Session starten (XP, Coins & Farming)", "Setzt Session-Zähler auf 0 und misst sekundengenau (Auto-Ende nach 5m XP-Inaktivität).",
+			"Start Session", () -> {
+				LiveGameDataTracker.getInstance().startFullSession();
+				setNotice("Neue Session gestartet (00:00).");
+			}));
+		allSettings.add(action(Category.SKILLS, "Laufende Session beenden", "Beendet die aktive Session manuell und friert Endwerte ein.",
+			"Session beenden", () -> {
+				LiveGameDataTracker.getInstance().endFullSession();
+				setNotice("Session beendet.");
+			}));
 		allSettings.add(toggle(Category.SKILLS, "Skill-Tracker aktiv", "Erfasst Skill-XP aus ActionBar und /skills-Menüs.",
 			() -> cfg.skillTrackerEnabled, v -> cfg.skillTrackerEnabled = v));
-		allSettings.add(toggle(Category.SKILLS, "XP pro Stunde berechnen", "Zeigt die live errechnete XP/h-Rate im Skill-Widget.",
+		allSettings.add(toggle(Category.SKILLS, "XP pro Stunde berechnen", "Berechnet XP/h dynamisch aus erhaltenen XP ÷ vergangene Sekunden × 3600.",
 			() -> cfg.showXpPerHour, v -> cfg.showXpPerHour = v));
-		allSettings.add(toggle(Category.SKILLS, "Slayer- & Auftrags-Tracker", "Erfasst aktive Jagd-/Slayer-Aufträge aus Scoreboard und Chat.",
+		allSettings.add(toggle(Category.SKILLS, "Aktuelles Pet erkennen & anzeigen", "Erkennt dein eigenes aktives Pet aus Entities, /pets und Chat.",
+			() -> cfg.petTrackerEnabled, v -> cfg.petTrackerEnabled = v));
+		allSettings.add(action(Category.SKILLS, "Aktives Pet manuell aktualisieren", "Sucht sofort nach deinem eigenen Begleiter-Pet in der Nähe.",
+			"Pet scannen", () -> {
+				boolean found = LiveGameDataTracker.getInstance().refreshPetNow(minecraft);
+				var p = PetTracker.getInstance().getActivePet();
+				setNotice(found && p != null ? "Pet erkannt: " + p.formatDisplay() : "Kein eigenes Pet sicher gefunden.");
+			}));
+		allSettings.add(slider(Category.SKILLS, "Insel Ziel-Level (0 = Nächstes)", "Legt das gewünschte Ziel-Level für den Island-Level-Rechner fest.",
+			0, 500, 1, () -> cfg.islandTargetLevel, v -> cfg.islandTargetLevel = (int) Math.round(v),
+			v -> Math.round(v) <= 0 ? "Auto (+1)" : "Lv. " + Math.round(v)));
+		allSettings.add(action(Category.SKILLS, "Inselwert über /is level abrufen", "Sendet einmalig /is level (spamt niemals /is calc mit 5m Cooldown).",
+			"/is level", () -> {
+				if (minecraft.player != null && minecraft.player.connection != null) {
+					minecraft.player.connection.sendCommand("is level");
+					setNotice("/is level gesendet.");
+				} else {
+					setNotice("Nicht mit einem Server verbunden.");
+				}
+			}));
+		allSettings.add(toggle(Category.SKILLS, "Slayer- & Auftrags-Tracker", "Erfasst Slayer-Aufträge erst nach 2 passenden Signalen.",
 			() -> cfg.slayerTrackerEnabled, v -> cfg.slayerTrackerEnabled = v));
 
 		// --- INVENTAR & TOOLTIPS ---
@@ -533,34 +570,144 @@ public final class VeylorConfigScreen extends Screen {
 		ProfitTracker profit = ProfitTracker.getInstance();
 		DungeonTracker dt = DungeonTracker.getInstance();
 
-		// Karte 1: Server, Scoreboard & Konto (klickbar -> Allgemein)
-		boolean card1Hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, 72);
-		UiRenderer.drawGlassCard(g, x, y, w, 72, 6,
+		// Karte 1: Session-Steuerung (Start Session / Session beenden + Live-Zeit & Farming-Status)
+		long now = System.currentTimeMillis();
+		SessionManager sm = SessionManager.getInstance();
+		FarmingSessionTracker farming = FarmingSessionTracker.getInstance();
+		FarmingSessionTracker.FarmingState fState = farming.getState(now);
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+
+		UiRenderer.drawGlassCard(g, x, y, w, 48, 6, UiTheme.PANEL_BG_CARD,
+			sm.isActive() ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		String sessState = sm.isActive()
+			? "Aktiv • " + NumberFormatter.formatDurationMs(sm.getElapsedMs(now))
+			: (sm.wasEndedByInactivity()
+				? "Auto-Ende (5m Inaktiv) • " + NumberFormatter.formatDurationMs(sm.getElapsedMs(now))
+				: (sm.hasStartedBefore() ? "Beendet • " + NumberFormatter.formatDurationMs(sm.getElapsedMs(now)) : "Bereit"));
+		g.text(font, "Session: " + sessState, x + 10, y + 8,
+			sm.isActive() ? UiTheme.SUCCESS : UiTheme.primaryAccent(), false);
+
+		double totalXp = SkillTracker.getInstance().getTotalSessionXpGained();
+		double xpPerH = SkillTracker.getInstance().getSessionTotalXpPerHour(now);
+		double farmCph = farming.getCombinedFarmingCoinsPerHour(now);
+		String sessMetrics = "XP: +" + NumberFormatter.formatCoins(totalXp)
+			+ " (" + NumberFormatter.formatCoins(xpPerH) + "/h) • Farm-Rate: "
+			+ (fState == FarmingSessionTracker.FarmingState.ACTIVE && farmCph > 0
+				? NumberFormatter.formatCoins(farmCph) + " Coins/h"
+				: fState.displayName);
+		g.text(font, font.plainSubstrByWidth(sessMetrics, w - 20), x + 10, y + 21, UiTheme.TEXT_PRIMARY, false);
+
+		int sBtnW = 88;
+		int startBx = x + w - (sBtnW * 2) - 14;
+		int stopBx = x + w - sBtnW - 8;
+		int sBy = y + 32;
+		boolean startHover = UiRenderer.isHovered(mouseX, mouseY, startBx, sBy, sBtnW, 13);
+		boolean stopHover = UiRenderer.isHovered(mouseX, mouseY, stopBx, sBy, sBtnW, 13);
+		UiRenderer.drawGlassCard(g, startBx, sBy, sBtnW, 13, 3,
+			startHover ? 0xFF0E7490 : 0xFF155E75, startHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+		g.centeredText(font, "Start Session", startBx + sBtnW / 2, sBy + 3, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(startBx, sBy, sBtnW, 13, () -> {
+			live.startFullSession();
+			setNotice("Session gestartet!");
+		}));
+
+		UiRenderer.drawGlassCard(g, stopBx, sBy, sBtnW, 13, 3,
+			stopHover ? 0xFF7F1D1D : 0xFF3F1D28, stopHover ? UiTheme.DANGER : UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, "Session beenden", stopBx + sBtnW / 2, sBy + 3, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(stopBx, sBy, sBtnW, 13, () -> {
+			live.endFullSession();
+			setNotice("Session beendet.");
+		}));
+		y += 54;
+
+		// Karte 2: Server, Scoreboard & Konto (klickbar -> Allgemein)
+		boolean card1Hover = UiRenderer.isHovered(mouseX, mouseY, x, y, w, 66);
+		UiRenderer.drawGlassCard(g, x, y, w, 66, 6,
 			card1Hover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
 			card1Hover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
-		g.text(font, "Veylor Server & Scoreboard Status", x + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "Veylor Server & Scoreboard Status", x + 10, y + 7, UiTheme.primaryAccent(), false);
 		g.text(font, "Modus: " + det.getCurrentMode().getDisplayName()
 			+ (det.getCurrentServerAddress().isBlank() ? "" : " (" + det.getCurrentServerAddress() + ")"),
-			x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+			x + 10, y + 20, UiTheme.TEXT_PRIMARY, false);
 
 		String coinsStr = sb.coins() != null ? NumberFormatter.formatExactCoins(sb.coins()) + " Coins" : "Keine Scoreboard-Coins";
 		String isLvl = sb.islandLevel() != null ? NumberFormatter.formatExactCoins(sb.islandLevel()) : "-";
-		g.text(font, "Kontostand: " + coinsStr + "   •   Insel-Level: " + isLvl, x + 10, y + 36, UiTheme.GOLD, false);
+		g.text(font, "Kontostand: " + coinsStr + "   •   Insel-Level: " + isLvl, x + 10, y + 33, UiTheme.GOLD, false);
 		g.text(font, "Features: " + (det.areServerFeaturesActive() ? "Aktiv (Live)" : "Pausiert (nicht auf Veylor SkyBlock)")
 			+ "   •   Zeilen: " + sb.cleanLines().size(),
-			x + 10, y + 50, det.areServerFeaturesActive() ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
-		dashboardClickRegions.add(new ClickRegion(x, y, w, 72, () -> switchCategory(Category.GENERAL)));
-		y += 80;
+			x + 10, y + 46, det.areServerFeaturesActive() ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
+		dashboardClickRegions.add(new ClickRegion(x, y, w, 66, () -> switchCategory(Category.GENERAL)));
+		y += 72;
 
-		// Karte 2 & 3: Wirtschaft & Skills/Dungeons (beide klickbar!)
+		// Karte 3: Island Level Fortschritt & Diamantblöcke
+		IslandLevelCalculator.ProgressReport isl = IslandLevelCalculator.getInstance().computeReport(cfg.islandTargetLevel);
+		UiRenderer.drawGlassCard(g, x, y, w, 66, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+		g.text(font, "Island Level", x + 10, y + 7, UiTheme.primaryAccent(), false);
+
+		// Ziel-Level Buttons (- / +) & /is level Abruf rechts im Header
+		int isCmdW = 54;
+		int isCmdX = x + w - isCmdW - 8;
+		int minusX = isCmdX - 42;
+		int plusX = isCmdX - 20;
+		boolean cmdHover = UiRenderer.isHovered(mouseX, mouseY, isCmdX, y + 5, isCmdW, 13);
+		boolean minusHover = UiRenderer.isHovered(mouseX, mouseY, minusX, y + 5, 16, 13);
+		boolean plusHover = UiRenderer.isHovered(mouseX, mouseY, plusX, y + 5, 16, 13);
+
+		UiRenderer.drawGlassCard(g, minusX, y + 5, 16, 13, 3, minusHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_INPUT, UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, "-", minusX + 8, y + 8, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(minusX, y + 5, 16, 13, () -> {
+			int curTarget = isl.targetLevel();
+			cfg.islandTargetLevel = Math.max(1, curTarget - 1);
+			ConfigManager.getInstance().save();
+		}));
+
+		UiRenderer.drawGlassCard(g, plusX, y + 5, 16, 13, 3, plusHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_INPUT, UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, "+", plusX + 8, y + 8, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(plusX, y + 5, 16, 13, () -> {
+			int curTarget = isl.targetLevel();
+			cfg.islandTargetLevel = Math.min(1000, curTarget + 1);
+			ConfigManager.getInstance().save();
+		}));
+
+		UiRenderer.drawGlassCard(g, isCmdX, y + 5, isCmdW, 13, 3, cmdHover ? 0xFF164E63 : 0xFF0F273A, cmdHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+		g.centeredText(font, "/is level", isCmdX + isCmdW / 2, y + 8, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(isCmdX, y + 5, isCmdW, 13, () -> {
+			if (minecraft.player != null && minecraft.player.connection != null) {
+				minecraft.player.connection.sendCommand("is level");
+				setNotice("/is level gesendet.");
+			} else {
+				setNotice("Nur online auf Veylor verfügbar.");
+			}
+		}));
+
+		String lvlLine = "Aktuelles Level: " + (isl.currentLevel() != null ? isl.currentLevel() : "Unbekannt")
+			+ "  •  Ziellevel: " + isl.targetLevel()
+			+ "  (Benötigt: " + NumberFormatter.formatExactCoins(isl.targetRequiredValue()) + ")";
+		g.text(font, font.plainSubstrByWidth(lvlLine, w - 20), x + 10, y + 21, UiTheme.TEXT_PRIMARY, false);
+
+		if (isl.hasExactValue()) {
+			String valLine = "Inselwert: " + NumberFormatter.formatExactCoins(isl.currentValue())
+				+ "  •  Fehlender Wert: " + NumberFormatter.formatExactCoins(isl.missingValue());
+			g.text(font, font.plainSubstrByWidth(valLine, w - 20), x + 10, y + 34, UiTheme.GOLD, false);
+			String diaLine = isl.requiredDiamondBlocks() > 0
+				? "Noch " + NumberFormatter.formatExactCoins(isl.requiredDiamondBlocks()) + " Diamantblöcke bis Level " + isl.targetLevel() + "!"
+				: "Ziellevel " + isl.targetLevel() + " bereits erreicht!";
+			g.text(font, font.plainSubstrByWidth(diaLine, w - 20), x + 10, y + 47, UiTheme.SUCCESS, false);
+		} else {
+			g.text(font, "Inselwert noch nicht über /is level erfasst.", x + 10, y + 34, UiTheme.TEXT_SECONDARY, false);
+			g.text(font, "Keine Schätzung — klicke /is level für exakte Diamantblöcke.", x + 10, y + 47, UiTheme.TEXT_MUTED, false);
+		}
+		y += 72;
+
+		// Karte 4 & 5: Wirtschaft & Skills/Dungeons (beide klickbar!)
 		int halfW = (w - 8) / 2;
 		boolean ecoHover = UiRenderer.isHovered(mouseX, mouseY, x, y, halfW, 64);
 		UiRenderer.drawGlassCard(g, x, y, halfW, 64, 6,
 			ecoHover ? UiTheme.PANEL_BG_ELEVATED : UiTheme.PANEL_BG_CARD,
 			ecoHover ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
-		g.text(font, "Wirtschaft & Inventarwert", x + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "Wirtschaft & Farming", x + 10, y + 8, UiTheme.primaryAccent(), false);
 		g.text(font, "Profit: " + NumberFormatter.formatSignedCoins(profit.getNetProfit()), x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, "Preis-Cache: " + PriceCache.getInstance().size() + " Items", x + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Market-Ertrag: " + NumberFormatter.formatCoins(farming.getMarketSellValueGained()), x + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
 		g.text(font, "Inv-Wert: " + NumberFormatter.formatCoins(live.getInventoryRealValue()), x + 10, y + 48, UiTheme.GOLD, false);
 		dashboardClickRegions.add(new ClickRegion(x, y, halfW, 64, () -> switchCategory(Category.ECONOMY)));
 
@@ -574,30 +721,42 @@ public final class VeylorConfigScreen extends Screen {
 		String skillTxt = lastSkill != null ? lastSkill.name + (lastSkill.level >= 0 ? " Lv." + lastSkill.level : "") : "Noch keine Daten";
 		g.text(font, "Skill: " + font.plainSubstrByWidth(skillTxt, halfW - 55), rx + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
 		g.text(font, "Erfasste Skills: " + SkillTracker.getInstance().getAllSkills().size(), rx + 10, y + 35, UiTheme.TEXT_SECONDARY, false);
-		g.text(font, "Dungeon-Runs: " + dt.getRunHistory().size() + (dt.isRunActive() ? " (Aktiv)" : ""), rx + 10, y + 48, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, "Dungeon-Runs: " + dt.getRunHistory().size() + (dt.hasVerifiedActiveDungeon() ? " (Aktiv)" : ""), rx + 10, y + 48, UiTheme.TEXT_SECONDARY, false);
 		dashboardClickRegions.add(new ClickRegion(rx, y, halfW, 64, () -> switchCategory(Category.SKILLS)));
 		y += 72;
 
-		// Karte 4: Obere Statusanzeigen & Hotbar-Erkennung
-		BossBarClassifier.ClassifiedBar pet = live.getActivePetBar();
+		// Karte 6: Aktuelles Pet & Obere Statusbars (ohne redundante Hotbar-Rohzeile)
+		PetTracker.PetInfo activePet = PetTracker.getInstance().getActivePet();
 		BossBarClassifier.ClassifiedBar mining = live.getActiveMiningBar();
 		BossBarClassifier.ClassifiedBar serverBar = live.getActiveServerStatusBar();
-		String hotbar = live.getHotbarExtraStatus();
-		UiRenderer.drawGlassCard(g, x, y, w, 58, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
-		g.text(font, "Obere Statusbars & Hotbar-Infos", x + 10, y + 8, UiTheme.secondaryAccent(), false);
-		String petTxt = pet != null ? ResourcePackTextHelper.sanitizePlainText(pet.label(), font) : "";
-		g.text(font, "Pet: " + (!petTxt.isBlank() ? font.plainSubstrByWidth(petTxt, w - 50) : "Keines erkannt"),
-			x + 10, y + 21, pet != null ? UiTheme.GOLD : UiTheme.TEXT_MUTED, false);
+		UiRenderer.drawGlassCard(g, x, y, w, 46, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+		g.text(font, "Aktuelles Pet & Obere Statusbars", x + 10, y + 7, UiTheme.secondaryAccent(), false);
+
+		int petBtnW = 76;
+		int petBtnX = x + w - petBtnW - 8;
+		boolean petBtnHover = UiRenderer.isHovered(mouseX, mouseY, petBtnX, y + 5, petBtnW, 13);
+		UiRenderer.drawGlassCard(g, petBtnX, y + 5, petBtnW, 13, 3,
+			petBtnHover ? 0xFF164E63 : 0xFF0F273A, petBtnHover ? UiTheme.primaryAccent() : UiTheme.secondaryAccent());
+		g.centeredText(font, "Pet scannen", petBtnX + petBtnW / 2, y + 8, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(petBtnX, y + 5, petBtnW, 13, () -> {
+			boolean ok = live.refreshPetNow(minecraft);
+			var p = PetTracker.getInstance().getActivePet();
+			setNotice(ok && p != null ? "Pet erkannt: " + p.formatDisplay() : "Kein eigenes Pet sicher gefunden.");
+		}));
+
+		String petStr = activePet != null
+			? "Aktuelles Pet: " + activePet.formatDisplay()
+			: "Aktuelles Pet: Nicht sicher erkannt";
+		g.text(font, font.plainSubstrByWidth(petStr, w - 20), x + 10, y + 20,
+			activePet != null ? UiTheme.GOLD : UiTheme.TEXT_MUTED, false);
+
 		String miningLbl = mining != null ? ResourcePackTextHelper.sanitizePlainText(mining.label(), font) : "";
 		String serverLbl = serverBar != null ? ResourcePackTextHelper.sanitizePlainText(serverBar.label(), font) : "";
 		String progTxt = mining != null ? miningLbl + " (" + Math.round(mining.progress() * 100f) + "%)"
 			: (serverBar != null ? serverLbl : "Keine Mining-/Statusbar");
 		g.text(font, "Status/Mining: " + font.plainSubstrByWidth(progTxt, w - 95),
-			x + 10, y + 33, mining != null ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
-		String cleanHotbar = ResourcePackTextHelper.sanitizePlainText(hotbar, font);
-		g.text(font, "Hotbar-Extra: " + (cleanHotbar.isBlank() ? "Keine Zusatzdaten" : font.plainSubstrByWidth(cleanHotbar, w - 85)),
-			x + 10, y + 45, UiTheme.TEXT_SECONDARY, false);
-		y += 66;
+			x + 10, y + 32, mining != null ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
+		y += 54;
 
 		// Schnellzugriff-Buttons direkt auf dem Dashboard
 		int btnW = (w - 12) / 3;
@@ -698,22 +857,42 @@ public final class VeylorConfigScreen extends Screen {
 		g.text(font, "Erfasste Skills (" + skills.size() + ")", x, y, UiTheme.primaryAccent(), false);
 		y += 14;
 		if (skills.isEmpty()) {
-			UiRenderer.drawGlassCard(g, x, y, w, 30, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
-			g.text(font, "Öffne /skills auf Veylor oder sammle Skill-XP für eine Übersicht.", x + 10, y + 10, UiTheme.TEXT_SECONDARY, false);
-			return y + 36;
+			UiRenderer.drawGlassCard(g, x, y, w, 28, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+			g.text(font, "Öffne /skills auf Veylor oder sammle Skill-XP für eine Übersicht.", x + 10, y + 9, UiTheme.TEXT_SECONDARY, false);
+			y += 34;
+		} else {
+			for (SkillTracker.SkillData s : skills) {
+				UiRenderer.drawGlassCard(g, x, y, w, 26, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+				String name = s.name + (s.level >= 0 ? " (Lv." + s.level + ")" : "");
+				g.text(font, name, x + 8, y + 8, UiTheme.TEXT_PRIMARY, false);
+				String right = s.sessionXpGained > 0
+					? "+" + NumberFormatter.formatCoins(s.sessionXpGained) + " XP (" + NumberFormatter.formatCoins(s.getXpPerHour()) + "/h)"
+					: (s.bonusSummary != null ? s.bonusSummary : "");
+				right = font.plainSubstrByWidth(right, w - 160);
+				g.text(font, right, x + w - 8 - font.width(right), y + 8, UiTheme.primaryAccent(), false);
+				y += 30;
+			}
 		}
-		for (SkillTracker.SkillData s : skills) {
-			UiRenderer.drawGlassCard(g, x, y, w, 26, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
-			String name = s.name + (s.level >= 0 ? " (Lv." + s.level + ")" : "");
-			g.text(font, name, x + 8, y + 8, UiTheme.TEXT_PRIMARY, false);
-			String right = s.sessionXpGained > 0
-				? "+" + NumberFormatter.formatCoins(s.sessionXpGained) + " XP (" + NumberFormatter.formatCoins(s.getXpPerHour()) + "/h)"
-				: (s.bonusSummary != null ? s.bonusSummary : "");
-			right = font.plainSubstrByWidth(right, w - 160);
-			g.text(font, right, x + w - 8 - font.width(right), y + 8, UiTheme.primaryAccent(), false);
-			y += 30;
+
+		// Kompakte Referenz der Veylor-Insel-Blockwerte (2-spaltig)
+		y += 4;
+		g.text(font, "Veylor Insel-Blockwerte (Referenz)", x, y, UiTheme.primaryAccent(), false);
+		y += 14;
+		int colW = (w - 6) / 2;
+		int rows = (IslandBlockValues.VALUES.size() + 1) / 2;
+		int cardH = 10 + rows * 11;
+		UiRenderer.drawGlassCard(g, x, y, w, cardH, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
+		for (int i = 0; i < IslandBlockValues.VALUES.size(); i++) {
+			var bv = IslandBlockValues.VALUES.get(i);
+			int col = i % 2;
+			int row = i / 2;
+			int bx = x + 8 + col * (colW + 6);
+			int by = y + 6 + row * 11;
+			g.text(font, bv.displayName(), bx, by, UiTheme.TEXT_SECONDARY, false);
+			String valStr = NumberFormatter.formatExactCoins(bv.value());
+			g.text(font, valStr, bx + colW - 14 - font.width(valStr), by, UiTheme.GOLD, false);
 		}
-		return y;
+		return y + cardH + 6;
 	}
 
 	private int renderScoreboardDiagnostics(GuiGraphicsExtractor g, int x, int y, int w) {

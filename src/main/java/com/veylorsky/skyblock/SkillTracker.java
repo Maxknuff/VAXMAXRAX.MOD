@@ -8,7 +8,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Verfolgt real beobachtete Skill-Fortschritte (aus ActionBar, Chat und /skills-Menü) inklusive XP/Stunde.
+ * Verfolgt real beobachtete Skill-Fortschritte (aus ActionBar, Chat und /skills-Menü)
+ * mit sekundengenauer XP/Stunde-Berechnung ohne künstliche Zeitkonstante:
+ * {@code XP/h = erhaltene XP / tatsächlich vergangene Sekunden * 3600}.
  */
 public final class SkillTracker {
 	public static final class SkillData {
@@ -21,21 +23,44 @@ public final class SkillTracker {
 		public String progressText = "";
 		public String bonusSummary = "";
 		public long firstObservedMs;
+		public long lastXpUpdatedMs;
 		public long lastUpdatedMs;
 
 		public SkillData(String name) {
+			this(name, System.currentTimeMillis());
+		}
+
+		public SkillData(String name, long nowMs) {
 			this.name = name;
-			long now = System.currentTimeMillis();
-			this.firstObservedMs = now;
-			this.lastUpdatedMs = now;
+			this.firstObservedMs = nowMs;
+			this.lastXpUpdatedMs = nowMs;
+			this.lastUpdatedMs = nowMs;
 		}
 
 		public double getXpPerHour() {
+			return getXpPerHour(System.currentTimeMillis());
+		}
+
+		/**
+		 * Berechnet {@code XP/h = erhaltene XP / tatsächlich vergangene Sekunden * 3600}.
+		 * Nutzt die sekundengenaue Session-Zeit, sofern eine Session aktiv/beendet wurde,
+		 * sonst die tatsächliche Spanne seit der ersten Beobachtung (ohne künstliche Fix-Konstante).
+		 */
+		public double getXpPerHour(long nowMs) {
 			if (sessionXpGained <= 0) {
 				return 0.0;
 			}
-			long elapsedMs = Math.max(15_000L, lastUpdatedMs - firstObservedMs);
-			return sessionXpGained / (elapsedMs / 3_600_000.0);
+			SessionManager sm = SessionManager.getInstance();
+			double elapsedSeconds;
+			if (sm.hasStartedBefore()) {
+				elapsedSeconds = sm.getElapsedSeconds(nowMs);
+			} else {
+				elapsedSeconds = Math.max(0.0, (lastXpUpdatedMs - firstObservedMs) / 1000.0);
+			}
+			if (elapsedSeconds < 0.1) {
+				return 0.0;
+			}
+			return (sessionXpGained / elapsedSeconds) * 3600.0;
 		}
 
 		public double getProgressFraction() {
@@ -49,23 +74,39 @@ public final class SkillTracker {
 	private static final SkillTracker INSTANCE = new SkillTracker();
 	private final Map<String, SkillData> skills = new LinkedHashMap<>();
 	private String lastActiveSkillKey = null;
+	private double totalSessionXpGained = 0.0;
 
 	public static SkillTracker getInstance() {
 		return INSTANCE;
 	}
 
 	public synchronized void recordXpGain(String skillName, double xpGain, String progressText) {
+		recordXpGain(skillName, xpGain, progressText, System.currentTimeMillis());
+	}
+
+	public synchronized void recordXpGain(String skillName, double xpGain, String progressText, long nowMs) {
 		if (skillName == null || skillName.isBlank() || xpGain <= 0) {
 			return;
 		}
+		SessionManager sm = SessionManager.getInstance();
+		sm.checkInactivityTimeout(nowMs);
+		if (sm.hasStartedBefore() && !sm.isActive()) {
+			// Wenn eine Session explizit beendet wurde (manuell oder Inaktivität), laufende Endwerte nicht still verfälschen,
+			// bis eine neue Session gestartet wird — außer bei passivem Tracking ohne gestartete Session.
+			return;
+		}
+		sm.recordXpActivity(nowMs);
+
 		String key = normalizeKey(skillName);
-		SkillData data = skills.computeIfAbsent(key, k -> new SkillData(skillName.trim()));
+		SkillData data = skills.computeIfAbsent(key, k -> new SkillData(skillName.trim(), nowMs));
 		data.sessionXpGained += xpGain;
 		data.lastXpGain = xpGain;
+		totalSessionXpGained += xpGain;
 		if (progressText != null && !progressText.isBlank()) {
 			data.progressText = progressText;
 		}
-		data.lastUpdatedMs = System.currentTimeMillis();
+		data.lastXpUpdatedMs = nowMs;
+		data.lastUpdatedMs = nowMs;
 		lastActiveSkillKey = key;
 	}
 
@@ -123,9 +164,53 @@ public final class SkillTracker {
 		return !skills.isEmpty();
 	}
 
+	public synchronized double getTotalSessionXpGained() {
+		return totalSessionXpGained;
+	}
+
+	public synchronized double getSessionTotalXpPerHour(long nowMs) {
+		if (totalSessionXpGained <= 0) {
+			return 0.0;
+		}
+		SessionManager sm = SessionManager.getInstance();
+		double secs = sm.hasStartedBefore() ? sm.getElapsedSeconds(nowMs) : computeEarliestElapsedSeconds(nowMs);
+		if (secs < 0.1) {
+			return 0.0;
+		}
+		return (totalSessionXpGained / secs) * 3600.0;
+	}
+
+	private double computeEarliestElapsedSeconds(long nowMs) {
+		long minStart = Long.MAX_VALUE;
+		long maxUpdate = 0L;
+		for (SkillData d : skills.values()) {
+			minStart = Math.min(minStart, d.firstObservedMs);
+			maxUpdate = Math.max(maxUpdate, d.lastUpdatedMs);
+		}
+		if (minStart == Long.MAX_VALUE || maxUpdate <= minStart) {
+			return 0.0;
+		}
+		return (maxUpdate - minStart) / 1000.0;
+	}
+
 	public synchronized void resetSession() {
 		skills.clear();
 		lastActiveSkillKey = null;
+		totalSessionXpGained = 0.0;
+	}
+
+	/**
+	 * Behält bekannte Level aus /skills, setzt aber alle Session-XP-Zähler für einen sauberen Neustart auf 0 zurück.
+	 */
+	public synchronized void resetSessionCountersKeepLevels(long nowMs) {
+		totalSessionXpGained = 0.0;
+		for (SkillData d : skills.values()) {
+			d.sessionXpGained = 0.0;
+			d.lastXpGain = 0.0;
+			d.firstObservedMs = nowMs;
+			d.lastXpUpdatedMs = nowMs;
+			d.lastUpdatedMs = nowMs;
+		}
 	}
 
 	private static String normalizeKey(String name) {

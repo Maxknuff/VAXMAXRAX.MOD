@@ -30,11 +30,12 @@ public final class ModConfig {
 	public boolean editorGridSnap = true;
 	public int editorGridSize = 8;
 
-	// Wirtschaft & Markt
+	// Wirtschaft, Farming & Markt
 	public boolean priceTrackingEnabled = true;
 	public boolean autoScrapeMarketMenus = true;
 	public boolean autoRecordItemwert = true;
 	public boolean profitTrackerEnabled = true;
+	public boolean farmingRateEnabled = true;
 	public int priceCacheMaxAgeHours = 72;
 
 	// Dungeons, Bosse & obere Statusanzeigen
@@ -47,10 +48,12 @@ public final class ModConfig {
 	// Mines & Automatisierung
 	public boolean minesAutoDepositEnabled = true;
 
-	// Skills & Slayer/Quests
+	// Skills, Insel, Pets & Slayer/Quests
 	public boolean skillTrackerEnabled = true;
 	public boolean slayerTrackerEnabled = true;
+	public boolean petTrackerEnabled = true;
 	public boolean showXpPerHour = true;
+	public int islandTargetLevel = 0; // 0 = automatisch nächstes Level (aktuell + 1)
 
 	// Inventar, Tooltips & Item-Schutz
 	public boolean enhancedTooltipsEnabled = true;

@@ -16,6 +16,11 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 - **Auch in Veylor Survival / Lobby aktiv (`allowAllVeylorSubmodes`)**: Optional aktivierbar, wenn Basar/AH/Chat-Tools auf dem gesamten Veylor.NET-Netzwerk genutzt werden sollen.
 - **Scoreboard-Diagnose-Modus (`scoreboardDebugEnabled`)**: Protokolliert Scoreboard-Updates gedrosselt ins Log und blendet in *Allgemein & Server* eine Live-Diagnose-Karte ein (`/vs debug scoreboard`).
 
+### Wirtschaft, Farming, Insel & Pets
+- **Aktive Farming-Rate (`farmingRateEnabled`)**: Standardmäßig `true`. Berechnet `Coins/h` nur nach bestätigter Aktivität aus realen Market-Verkaufspreisen (`marketSellPrice`) und pausiert bei Inaktivität (~2,5 Min.).
+- **Aktuelles Pet erkennen (`petTrackerEnabled`)**: Standardmäßig `true`. Erkennt dein eigenes aktives Pet aus Entities, `/pets` und Chat (`Aktuelles Pet: <Name> – Level <Lv>`).
+- **Insel Ziel-Level (`islandTargetLevel`)**: `0` bedeutet automatisch nächstes Level (`aktuell + 1`); Werte `1..500` legen ein festes Wunsch-Ziellevel für den Island-Level-Rechner fest.
+
 ### Inventar & Mines (`Inventar & Tooltips`)
 - **Mines Auto-Einlagerung (`minesAutoDepositEnabled`)**: Standardmäßig `true`. Lagert in erkannten Veylor-Mines-Einlagerungstruhen automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff` ein.
 

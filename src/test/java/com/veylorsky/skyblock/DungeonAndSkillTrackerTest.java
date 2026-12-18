@@ -29,9 +29,12 @@ class DungeonAndSkillTrackerTest {
 
 	@Test
 	void tracksSkillXpAndMenuUpdates() {
+		SessionManager.getInstance().resetAll();
 		SkillTracker skills = SkillTracker.getInstance();
 		skills.resetSession();
-		skills.recordXpGain("Bergbau", 120.0, "60%");
+		long t0 = 2_000_000L;
+		skills.recordXpGain("Bergbau", 120.0, "60%", t0);
+		skills.recordXpGain("Bergbau", 120.0, "62%", t0 + 10_000L);
 		skills.recordFromSkillMenu("Bergbau", 18, 600.0, 1000.0, "+18% Abbau-Tempo");
 
 		SkillTracker.SkillData data = skills.getLastActiveSkill();
@@ -39,7 +42,7 @@ class DungeonAndSkillTrackerTest {
 		assertEquals("Bergbau", data.name);
 		assertEquals(18, data.level);
 		assertEquals(0.6, data.getProgressFraction(), 0.01);
-		assertTrue(data.getXpPerHour() > 0);
+		assertEquals(86_400.0, data.getXpPerHour(t0 + 10_000L), 1.0);
 	}
 
 	@Test

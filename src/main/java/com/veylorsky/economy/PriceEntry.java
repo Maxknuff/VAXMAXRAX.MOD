@@ -9,6 +9,7 @@ public final class PriceEntry {
 	public String displayName;
 	public Double bazaarBuyPrice;
 	public Double bazaarSellPrice;
+	public Double marketSellPrice;
 	public Double ahLowestBin;
 	public Double itemwertAvg;
 	public long lastUpdatedMs;
@@ -26,7 +27,19 @@ public final class PriceEntry {
 	}
 
 	/**
-	 * Liefert den besten verfügbaren Einzelpreis (priorisiert Itemwert -> Basar Verkauf -> AH Lowest BIN -> Basar Kauf).
+	 * Liefert ausschließlich den realen Spieler-Verkaufspreis im Veylor-Market,
+	 * sofern dieses Item im Market verkaufbar ist. Verwendet niemals Ankauf-, AH- oder /itemwert-Preise.
+	 */
+	public Double getMarketSellOnlyPrice() {
+		if (marketSellPrice != null && marketSellPrice > 0) {
+			return marketSellPrice;
+		}
+		return null;
+	}
+
+	/**
+	 * Liefert den besten verfügbaren Einzelpreis (priorisiert Itemwert -> Basar/Market Verkauf -> AH Lowest BIN -> Basar Kauf).
+	 * Wird für Inventory Value und allgemeine Tooltips genutzt (unverändert stabil).
 	 */
 	public Double getPreferredUnitPrice() {
 		if (itemwertAvg != null && itemwertAvg > 0) {
@@ -34,6 +47,9 @@ public final class PriceEntry {
 		}
 		if (bazaarSellPrice != null && bazaarSellPrice > 0) {
 			return bazaarSellPrice;
+		}
+		if (marketSellPrice != null && marketSellPrice > 0) {
+			return marketSellPrice;
 		}
 		if (ahLowestBin != null && ahLowestBin > 0) {
 			return ahLowestBin;

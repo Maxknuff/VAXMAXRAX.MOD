@@ -41,7 +41,7 @@ public final class DungeonBossWidget implements HudWidget {
 			return false;
 		}
 		DungeonTracker dt = DungeonTracker.getInstance();
-		return dt.isRunActive() || !dt.getActiveBossName().isBlank();
+		return dt.hasVerifiedActiveDungeon();
 	}
 
 	@Override
@@ -50,7 +50,7 @@ public final class DungeonBossWidget implements HudWidget {
 		g.fill(0, 5, 2, getBaseHeight() - 5, UiTheme.DANGER);
 
 		DungeonTracker dt = DungeonTracker.getInstance();
-		if (!dt.isRunActive() && dt.getActiveBossName().isBlank()) {
+		if (!dt.hasVerifiedActiveDungeon()) {
 			g.text(font, "Dungeon & Boss-Timer", 8, 6, UiTheme.primaryAccent(), false);
 			g.text(font, previewMode ? "Vorschau: Timer & Boss-HP" : "Kein aktiver Run", 8, 22, UiTheme.TEXT_SECONDARY, false);
 			UiRenderer.drawProgressBar(g, 8, 36, getBaseWidth() - 16, 6, 0.72f, 0xFF1A283B, UiTheme.DANGER, UiTheme.WARNING);

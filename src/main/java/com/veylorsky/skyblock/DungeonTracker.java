@@ -41,6 +41,7 @@ public final class DungeonTracker {
 	private final Deque<String> recentEvents = new ArrayDeque<>();
 
 	private boolean runActive = false;
+	private boolean verifiedByServerContext = false;
 	private String currentDungeonName = "";
 	private long runStartMs = 0L;
 	private long lastCompletedDurationMs = 0L;
@@ -60,7 +61,15 @@ public final class DungeonTracker {
 	}
 
 	public synchronized void startRun(String dungeonName) {
+		startRun(dungeonName, true);
+	}
+
+	public synchronized void startRun(String dungeonName, boolean verified) {
+		if (DungeonContextEvaluator.isNonDungeonServerEvent(dungeonName)) {
+			return;
+		}
 		this.runActive = true;
+		this.verifiedByServerContext = verified;
 		this.currentDungeonName = (dungeonName == null || dungeonName.isBlank()) ? "Dungeon / Boss-Arena" : dungeonName.trim();
 		this.runStartMs = System.currentTimeMillis();
 		this.activeBossName = "";
@@ -76,6 +85,7 @@ public final class DungeonTracker {
 		long duration = Math.max(0L, System.currentTimeMillis() - runStartMs);
 		this.lastCompletedDurationMs = duration;
 		this.runActive = false;
+		this.verifiedByServerContext = false;
 		addEvent(victory ? "Abgeschlossen!" : "Beendet");
 
 		DungeonRunRecord record = new DungeonRunRecord(
@@ -93,7 +103,7 @@ public final class DungeonTracker {
 	}
 
 	public synchronized void updateBoss(String bossName, float progress) {
-		if (bossName == null || bossName.isBlank()) {
+		if (bossName == null || bossName.isBlank() || DungeonContextEvaluator.isNonDungeonServerEvent(bossName)) {
 			return;
 		}
 		this.activeBossName = bossName.trim();
@@ -117,6 +127,7 @@ public final class DungeonTracker {
 
 	public synchronized void resetCurrent() {
 		this.runActive = false;
+		this.verifiedByServerContext = false;
 		this.currentDungeonName = "";
 		this.runStartMs = 0L;
 		this.activeBossName = "";
@@ -128,8 +139,13 @@ public final class DungeonTracker {
 		return runActive;
 	}
 
+	public synchronized boolean hasVerifiedActiveDungeon() {
+		return runActive && verifiedByServerContext
+			&& !DungeonContextEvaluator.isNonDungeonServerEvent(currentDungeonName);
+	}
+
 	public synchronized boolean hasDisplayableState() {
-		return runActive || !activeBossName.isBlank();
+		return hasVerifiedActiveDungeon();
 	}
 
 	public synchronized long getElapsedMs() {

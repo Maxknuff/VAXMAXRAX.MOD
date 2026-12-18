@@ -23,15 +23,18 @@ Die Mod ist strikt modular und nach Fabric Split-Environment-Source-Sets aufgeba
 - `ChatMessageParser`: Erkennt `/itemwert`-Antworten, Coin-Einnahmen/-Ausgaben, Skill-Level-Ups, Dungeon-Starts/-Enden, Boss-Events und Slayer-Updates.
 
 ### 3. Wirtschaft (`com.veylorsky.economy.*`)
-- `PriceCache`: Persistenter JSON-Cache (`config/veylorsky/price_cache_v2.json`) für reale beobachtete Basar-, AH- und `/itemwert`-Preise mit Item-Varianten-Trennung.
+- `PriceCache`: Persistenter JSON-Cache (`config/veylorsky/price_cache_v2.json`) für reale beobachtete Basar-, Market-, AH- und `/itemwert`-Preise mit Item-Varianten-Trennung sowie isolierter `marketSellPrice`-Ablage.
 - `ItemVariantHelper`: Erzeugt deterministische Attribut-/Verzauberungs-/Trank-/Seltenheits-Signaturen für exakten Inventory Value.
-- `LorePriceParser`: Extrahiert Preise aus Item-Lores (inkl. Trennung von Einzel- und Gesamtpreisen sowie Ignorieren von Nicht-Preis-Zeilen).
-- `ContainerScreenScraper`: Liest geöffnete Veylor-Menüs (`/bazaar`, `/ah`, `/market`, `/skills`) passiv alle 8 Ticks aus.
+- `LorePriceParser`: Extrahiert Preise aus Item-Lores mit strikter Wortgrenzen-Trennung zwischen Spieler-Verkaufspreisen (`Verkaufspreis`/`zum Verkaufen`/`Erlös`), Kauf-/Ankaufpreisen (`Ankaufpreis`/`Kaufpreis`/`zum Kaufen`) und unverkäuflichen Items.
+- `FarmingSessionTracker`: Verfolgt aktive Farming-Phasen anhand wiederholter Item-/Coin-Signale, pausiert nach ~2,5 Min. Inaktivität und berechnet Coins/h ausschließlich aus realen Veylor-Market-Verkaufspreisen.
+- `ContainerScreenScraper`: Liest geöffnete Veylor-Menüs (`/bazaar`, `/ah`, `/market`, `/skills`, `/pets`) passiv alle 8 Ticks aus.
 - `ProfitTracker`: Session-Bilanz (Netto-Profit, Coins/Stunde, Transaktionsverlauf).
 
-### 4. SkyBlock, Skills & Dungeons (`com.veylorsky.skyblock.*`)
-- `SkillTracker`: Verwaltet alle erkannten Skills, Level, XP-Fortschritt und Session-XP/Stunde.
-- `DungeonTracker`: Verwaltet aktive Dungeon-/Boss-Arena-Runs, Timer, Boss-HP, Kills/Tode und speichert abgeschlossene Runs in `config/veylorsky/dungeon_history.json`.
+### 4. SkyBlock, Skills, Insel & Dungeons (`com.veylorsky.skyblock.*`)
+- `SessionManager` + `SkillTracker`: Sekundengenaue Session-Steuerung (`Start Session` / `Session beenden`) mit dynamischer Rate (`XP / vergangene Sekunden × 3600`) und 5-Minuten-Inaktivitäts-Auto-Ende.
+- `IslandLevelCalculator` + `IslandBlockValues`: Berechnet `Level = floor(sqrt(Wert / 100))`, Zielwerte (`100 × L²`), fehlende Diamantblöcke (`ceil(Fehlend / 600)`) und stellt alle 16 Veylor-Blockwerte zentral bereit.
+- `PetTracker` + `PetEntityScanner`: Verifizierte Erkennung des eigenen aktiven Pets aus Begleiter-/Hologramm-Entities, `/pets`-Menüs und Chat (ohne Kampf-Mob- oder Fremd-Pet-Verwechslung).
+- `DungeonTracker` + `DungeonContextEvaluator`: Verwaltet aktive Dungeon-/Boss-Arena-Runs, schließt Server-Events wie *„Festmahl der Zitadelle“* strikt aus und speichert Runs in `config/veylorsky/dungeon_history.json`.
 - `SlayerAndQuestTracker`: Verfolgt aktive Slayer-/Jagdaufträge erst ab mindestens zwei zusammengehörigen Signalen im 3-Minuten-Fenster und setzt sich bei 5-minütiger Inaktivität zurück.
 
 ### 5. Quality of Life & Mixins (`com.veylorsky.client.qol.*` / `mixin.*`)

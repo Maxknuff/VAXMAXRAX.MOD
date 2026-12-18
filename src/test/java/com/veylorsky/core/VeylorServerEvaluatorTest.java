@@ -37,5 +37,10 @@ class VeylorServerEvaluatorTest {
 		assertEquals(ServerMode.VEYLOR_SURVIVAL, VeylorServerEvaluator.detectMode(
 			true, false, "veylor.net", hosts, "Veylor Rewind",
 			List.of("Survival • Claim: 4/10"), "", "", ""));
+
+		// Server-Event „Festmahl der Zitadelle“ auf SkyBlock darf NICHT als Dungeon-Modus erkannt werden
+		assertEquals(ServerMode.VEYLOR_SKYBLOCK, VeylorServerEvaluator.detectMode(
+			true, false, "veylor.net", hosts, "Veylor SkyBlock",
+			List.of("Insel-Level: 49", "Event: Festmahl der Zitadelle"), "", "", "Festmahl der Zitadelle"));
 	}
 }

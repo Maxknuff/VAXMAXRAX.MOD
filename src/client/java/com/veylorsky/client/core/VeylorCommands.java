@@ -1,21 +1,27 @@
 package com.veylorsky.client.core;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.veylorsky.client.VeylorSkyClient;
 import com.veylorsky.client.ui.HudEditorScreen;
 import com.veylorsky.client.ui.QuickMenuScreen;
 import com.veylorsky.client.ui.VeylorConfigScreen;
 import com.veylorsky.config.ConfigManager;
+import com.veylorsky.economy.FarmingSessionTracker;
 import com.veylorsky.economy.PriceCache;
 import com.veylorsky.economy.ProfitTracker;
 import com.veylorsky.skyblock.DungeonTracker;
+import com.veylorsky.skyblock.IslandLevelCalculator;
+import com.veylorsky.skyblock.PetTracker;
+import com.veylorsky.skyblock.SessionManager;
 import com.veylorsky.skyblock.SkillTracker;
 import com.veylorsky.util.NumberFormatter;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 import java.nio.file.Path;
@@ -84,6 +90,42 @@ public final class VeylorCommands {
 				}
 				return 1;
 			}))
+			.then(ClientCommands.literal("session")
+				.then(ClientCommands.literal("start").executes(ctx -> {
+					LiveGameDataTracker.getInstance().startFullSession();
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky] §aSession gestartet! XP, Coins & Farming werden ab 00:00 sekundengenau erfasst."));
+					return 1;
+				}))
+				.then(ClientCommands.literal("stop").executes(ctx -> {
+					LiveGameDataTracker.getInstance().endFullSession();
+					long now = System.currentTimeMillis();
+					String dur = NumberFormatter.formatDurationMs(SessionManager.getInstance().getElapsedMs(now));
+					double xp = SkillTracker.getInstance().getTotalSessionXpGained();
+					double xpH = SkillTracker.getInstance().getSessionTotalXpPerHour(now);
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky] §eSession beendet (§f" + dur
+						+ "§e) | XP: §a+" + NumberFormatter.formatCoins(xp) + " §7(" + NumberFormatter.formatCoins(xpH) + "/h)"
+						+ " §7| Market-Ertrag: §6" + NumberFormatter.formatCoins(FarmingSessionTracker.getInstance().getMarketSellValueGained())));
+					return 1;
+				})))
+			.then(ClientCommands.literal("pet").executes(ctx -> {
+				LiveGameDataTracker.getInstance().refreshPetNow(Minecraft.getInstance());
+				var pet = PetTracker.getInstance().getActivePet();
+				if (pet != null) {
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky] §6Aktuelles Pet: §f" + pet.formatDisplay()
+						+ " §7(" + pet.source() + ")"));
+				} else {
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky] §7Aktuell kein eigenes Pet sicher erkannt."));
+				}
+				return 1;
+			}))
+			.then(ClientCommands.literal("island")
+				.executes(ctx -> sendIslandReport(ctx.getSource()))
+				.then(ClientCommands.argument("ziellevel", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
+					int target = IntegerArgumentType.getInteger(ctx, "ziellevel");
+					ConfigManager.getInstance().getConfig().islandTargetLevel = target;
+					ConfigManager.getInstance().save();
+					return sendIslandReport(ctx.getSource());
+				})))
 			.then(ClientCommands.literal("dungeon")
 				.then(ClientCommands.literal("start").executes(ctx -> {
 					DungeonTracker.getInstance().startRun("Manueller Run");
@@ -97,5 +139,25 @@ public final class VeylorCommands {
 				})));
 
 		dispatcher.register(root);
+	}
+
+	private static int sendIslandReport(FabricClientCommandSource source) {
+		int targetCfg = ConfigManager.getInstance().getConfig().islandTargetLevel;
+		var r = IslandLevelCalculator.getInstance().computeReport(targetCfg);
+		String cur = r.currentLevel() != null ? String.valueOf(r.currentLevel()) : "Unbekannt";
+		if (r.hasExactValue()) {
+			source.sendFeedback(Component.literal("§b[VeylorSky] §fIsland Level: §a" + cur
+				+ " §7| Ziel: §b" + r.targetLevel()
+				+ " §7| Wert: §6" + NumberFormatter.formatExactCoins(r.currentValue())
+				+ " / " + NumberFormatter.formatExactCoins(r.targetRequiredValue())
+				+ " §7| Fehlend: §e" + NumberFormatter.formatExactCoins(r.missingValue())
+				+ " §7(§b" + NumberFormatter.formatExactCoins(r.requiredDiamondBlocks()) + " Diamantblöcke§7)"));
+		} else {
+			source.sendFeedback(Component.literal("§b[VeylorSky] §fIsland Level: §a" + cur
+				+ " §7| Ziel: §b" + r.targetLevel()
+				+ " §7(Benötigt: §6" + NumberFormatter.formatExactCoins(r.targetRequiredValue())
+				+ "§7). Führe §b/is level §7für den exakten Inselwert aus."));
+		}
+		return 1;
 	}
 }

@@ -135,6 +135,38 @@ public final class PriceCache {
 		dirty = true;
 	}
 
+	/**
+	 * Speichert ausschließlich den verifizierten Spieler-Verkaufspreis aus dem Veylor-Market.
+	 * Verwendet niemals Ankauf- oder Auktionshauspreise; markiert explizit unverkäufliche Items als null.
+	 */
+	public synchronized void recordMarketSellPrice(
+		String itemId,
+		String displayName,
+		String variantSignature,
+		Double marketSellPrice,
+		boolean markedUnsellable
+	) {
+		if (markedUnsellable) {
+			String cleanVar = variantSignature == null ? "" : variantSignature.trim().toLowerCase();
+			String key = ItemKeyNormalizer.buildCompositeKey(itemId, displayName, cleanVar);
+			PriceEntry existing = entries.get(key);
+			if (existing != null && existing.marketSellPrice != null) {
+				existing.marketSellPrice = null;
+				existing.lastUpdatedMs = System.currentTimeMillis();
+				dirty = true;
+			}
+			return;
+		}
+		if (marketSellPrice == null || marketSellPrice <= 0) {
+			return;
+		}
+		PriceEntry entry = getOrCreate(itemId, displayName, variantSignature);
+		entry.marketSellPrice = marketSellPrice;
+		entry.lastUpdatedMs = System.currentTimeMillis();
+		entry.lastSource = "Veylor Market";
+		dirty = true;
+	}
+
 	public synchronized PriceEntry find(String itemId, String displayName, int maxAgeHours) {
 		return find(itemId, displayName, "", maxAgeHours);
 	}

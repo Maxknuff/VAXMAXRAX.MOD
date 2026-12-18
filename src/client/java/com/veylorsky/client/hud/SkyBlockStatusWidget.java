@@ -2,6 +2,7 @@ package com.veylorsky.client.hud;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
+import com.veylorsky.client.ui.ResourcePackTextHelper;
 import com.veylorsky.client.ui.UiRenderer;
 import com.veylorsky.client.ui.UiTheme;
 import com.veylorsky.parser.ScoreboardParser;
@@ -51,7 +52,10 @@ public final class SkyBlockStatusWidget implements HudWidget {
 
 		List<String[]> rows = new ArrayList<>();
 		if (sb.location() != null && !sb.location().isBlank()) {
-			rows.add(new String[]{"Zone", sb.location(), String.valueOf(UiTheme.primaryAccent())});
+			String cleanLoc = ResourcePackTextHelper.sanitizePlainText(sb.location(), font);
+			if (!cleanLoc.isBlank()) {
+				rows.add(new String[]{"Zone", cleanLoc, String.valueOf(UiTheme.primaryAccent())});
+			}
 		}
 		if (sb.coins() != null) {
 			rows.add(new String[]{"Coins", NumberFormatter.formatExactCoins(sb.coins()), String.valueOf(UiTheme.GOLD)});

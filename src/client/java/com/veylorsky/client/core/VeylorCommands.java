@@ -59,6 +59,22 @@ public final class VeylorCommands {
 					+ " §7| Skills: §b" + SkillTracker.getInstance().getAllSkills().size()));
 				return 1;
 			}))
+			.then(ClientCommands.literal("debug")
+				.then(ClientCommands.literal("scoreboard").executes(ctx -> {
+					var live = LiveGameDataTracker.getInstance();
+					live.logDiagnosticSnapshotNow("/vs debug scoreboard");
+					var snap = live.getDiagnosticSnapshot();
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky] §fScoreboard-Diagnose: Quelle=§b" + snap.sourceSlot()
+						+ " §f| Obj=§e" + snap.objectiveName()
+						+ " §f| Zeilen=§b" + snap.lines().size()
+						+ " §f| Coins=§6" + (snap.parsedCoins() != null ? NumberFormatter.formatExactCoins(snap.parsedCoins()) : "Keine")
+						+ " §7(" + snap.coinReason() + ")"));
+					for (var l : snap.lines()) {
+						ctx.getSource().sendFeedback(Component.literal("§7#" + l.index() + " [" + l.teamName() + "/" + l.formatType() + "] §f"
+							+ com.veylorsky.util.GermanNumberParser.stripFormatting(l.combinedLine())));
+					}
+					return 1;
+				})))
 			.then(ClientCommands.literal("backup").executes(ctx -> {
 				try {
 					Path p = ConfigManager.getInstance().exportBackup(null);

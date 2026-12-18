@@ -2,18 +2,21 @@ package com.veylorsky.client.hud;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
+import com.veylorsky.client.ui.ResourcePackTextHelper;
 import com.veylorsky.client.ui.UiRenderer;
 import com.veylorsky.client.ui.UiTheme;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.parser.BossBarClassifier;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
 /**
  * Zeigt klassifizierte obere Statusanzeigen getrennt nach Pets/Haustieren,
- * Mining-/Skill-Fortschritt und Server-Status — niemals als Bossgegner verwechselt.
+ * Mining-/Skill-Fortschritt und Server-Status — mit voller Veylor-Resource-Pack-Unterstützung
+ * und ohne leere Platzhalter-Kästchen.
  */
 public final class TopStatusWidget implements HudWidget {
 	private int dynamicHeight = 48;
@@ -25,7 +28,7 @@ public final class TopStatusWidget implements HudWidget {
 
 	@Override
 	public String getDisplayName() {
-		return "Pets, Mining & Statusanzeigen";
+		return "Pets & Statusanzeigen";
 	}
 
 	@Override
@@ -83,7 +86,7 @@ public final class TopStatusWidget implements HudWidget {
 
 		int y = 20;
 		if (pet == null && mining == null && server == null && others.isEmpty()) {
-			g.text(font, previewMode ? "Vorschau: Pets / Mining / Status" : "Keine aktiven Statusbars",
+			g.text(font, previewMode ? "Vorschau: Pets / Statusbars" : "Keine aktiven Statusbars",
 				8, y, UiTheme.TEXT_SECONDARY, false);
 			if (previewMode) {
 				UiRenderer.drawProgressBar(g, 8, y + 14, getBaseWidth() - 16, 5, 0.65f, 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
@@ -92,29 +95,35 @@ public final class TopStatusWidget implements HudWidget {
 		}
 
 		if (pet != null) {
-			String txt = font.plainSubstrByWidth("Pet: " + pet.label(), getBaseWidth() - 16);
-			g.text(font, txt, 8, y, UiTheme.GOLD, false);
+			Component safePet = ResourcePackTextHelper.sanitizeForHud(live.getActivePetComponent(), font);
+			Component line = Component.literal("Pet: ").withColor(UiTheme.TEXT_SECONDARY).append(safePet);
+			g.text(font, font.substrByWidth(line, getBaseWidth() - 16).getString(), 8, y, UiTheme.GOLD, false);
+			// Wenn originaler Resource-Pack-Font vorhanden ist, direkt Component zeichnen
+			if (!safePet.getString().isEmpty()) {
+				UiRenderer.fillRoundedRect(g, 6, y - 1, getBaseWidth() - 12, 11, 2, UiTheme.hudBackgroundColor());
+				g.text(font, Component.literal("Pet: ").withColor(UiTheme.TEXT_SECONDARY).append(safePet), 8, y, UiTheme.GOLD, false);
+			}
 			y += 14;
 		}
 
 		if (mining != null) {
 			String pct = Math.round(mining.progress() * 100f) + "%";
-			String txt = font.plainSubstrByWidth("Fortschritt: " + mining.label(), getBaseWidth() - 44);
-			g.text(font, txt, 8, y, UiTheme.SUCCESS, false);
+			Component safeMining = ResourcePackTextHelper.sanitizeForHud(live.getActiveMiningComponent(), font);
+			g.text(font, safeMining, 8, y, UiTheme.SUCCESS, false);
 			g.text(font, pct, getBaseWidth() - 8 - font.width(pct), y, UiTheme.TEXT_PRIMARY, false);
 			UiRenderer.drawProgressBar(g, 8, y + 11, getBaseWidth() - 16, 5, mining.progress(), 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.SUCCESS);
 			y += 22;
 		}
 
 		if (server != null) {
-			String txt = font.plainSubstrByWidth("Server: " + server.label(), getBaseWidth() - 16);
-			g.text(font, txt, 8, y, UiTheme.TEXT_PRIMARY, false);
+			Component safeServer = ResourcePackTextHelper.sanitizeForHud(live.getActiveServerStatusComponent(), font);
+			g.text(font, safeServer, 8, y, UiTheme.TEXT_PRIMARY, false);
 			y += 14;
 		}
 
-		if (!others.isEmpty()) {
-			String txt = font.plainSubstrByWidth("Info: " + others.get(0).label(), getBaseWidth() - 16);
-			g.text(font, txt, 8, y, UiTheme.TEXT_SECONDARY, false);
+		if (!others.isEmpty() && !live.getOtherStatusComponents().isEmpty()) {
+			Component safeOther = ResourcePackTextHelper.sanitizeForHud(live.getOtherStatusComponents().get(0), font);
+			g.text(font, safeOther, 8, y, UiTheme.TEXT_SECONDARY, false);
 		}
 	}
 }

@@ -131,7 +131,7 @@ public final class HudEditorScreen extends Screen {
 		int btnY = by + 19;
 		int gap = 6;
 		int btnW = (barW - 20 - gap * 3) / 4;
-		if (event.button() == 0) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (UiRenderer.isHovered(mx, my, bx + 10, btnY, btnW, 17)) {
 				cfg.editorGridSnap = !cfg.editorGridSnap;
 				ConfigManager.getInstance().save();
@@ -164,12 +164,12 @@ public final class HudEditorScreen extends Screen {
 
 			if (UiRenderer.isHovered(mx, my, x, y, sw, sh)) {
 				selectedWidgetId = widget.getId();
-				if (event.button() == 1) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 					wc.enabled = !wc.enabled;
 					ConfigManager.getInstance().save();
 					return true;
 				}
-				if (event.button() == 0) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					draggingWidgetId = widget.getId();
 					dragOffsetX = mx - x;
 					dragOffsetY = my - y;
@@ -182,9 +182,14 @@ public final class HudEditorScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
-		if (draggingWidgetId != null && event.button() == 0 && width > 0 && height > 0) {
+		if (draggingWidgetId != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT && width > 0 && height > 0) {
 			ModConfig cfg = ConfigManager.getInstance().getConfig();
 			HudWidgetConfig wc = cfg.getWidget(draggingWidgetId);
+			HudWidget draggedWidget = HudManager.getInstance().getWidgets().stream()
+				.filter(w -> w.getId().equals(draggingWidgetId))
+				.findFirst()
+				.orElse(null);
+
 			double newX = event.x() - dragOffsetX;
 			double newY = event.y() - dragOffsetY;
 
@@ -193,6 +198,11 @@ public final class HudEditorScreen extends Screen {
 				newX = Math.round(newX / grid) * (double) grid;
 				newY = Math.round(newY / grid) * (double) grid;
 			}
+
+			int maxW = draggedWidget != null ? Math.round(draggedWidget.getBaseWidth() * (float) wc.scale) : 60;
+			int maxH = draggedWidget != null ? Math.round(draggedWidget.getBaseHeight() * (float) wc.scale) : 24;
+			newX = Math.max(0.0, Math.min(Math.max(0.0, width - maxW), newX));
+			newY = Math.max(0.0, Math.min(Math.max(0.0, height - maxH), newY));
 
 			wc.xPercent = newX / (double) width;
 			wc.yPercent = newY / (double) height;

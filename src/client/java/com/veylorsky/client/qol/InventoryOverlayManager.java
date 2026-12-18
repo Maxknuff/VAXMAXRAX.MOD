@@ -40,8 +40,9 @@ import java.util.Locale;
  * Erweitert Inventar- und Container-Bildschirme um:
  * - Live-Suchleiste mit Slot-Hervorhebung
  * - Varianten-genaue Container-/Inventar-Wertanzeige (basierend auf realem PriceCache)
- * - Schnellbefehl-Buttons (Basar, AH, Skills, Insel, Itemwert, Mod-Menü)
+ * - Schnellbefehl-Buttons (Basar, AH, Markt, Skills, Insel, Itemwert, Mod-Menü)
  * - Item-Schutz-Indikatoren und Tastenkürzel auf gehoverten Slots
+ * - Automatisches Mines-Einlagern für Cobblestone, Deepslate und Tuff
  */
 public final class InventoryOverlayManager {
 	private record QuickAction(String label, String command, boolean isConfigAction) {
@@ -75,9 +76,15 @@ public final class InventoryOverlayManager {
 				return;
 			}
 
+			MinesAutoDepositManager.getInstance().onScreenOpened(containerScreen);
 			EditBox searchBox = createSearchBox(client.font, scaledWidth, scaledHeight);
 
-			ScreenEvents.afterTick(screen).register(s -> scraper.onContainerTick(containerScreen));
+			ScreenEvents.afterTick(screen).register(s -> {
+				scraper.onContainerTick(containerScreen);
+				MinesAutoDepositManager.getInstance().onContainerTick(client, containerScreen);
+			});
+
+			ScreenEvents.remove(screen).register(s -> MinesAutoDepositManager.getInstance().onScreenClosed());
 
 			ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, delta) ->
 				renderOverlay(client, containerScreen, graphics, searchBox, mouseX, mouseY, delta));
@@ -90,7 +97,9 @@ public final class InventoryOverlayManager {
 				if (searchBox.isFocused()) {
 					searchBox.setFocused(false);
 				}
-				if (cfg.quickActionButtonsEnabled && handleQuickActionClick(client, containerScreen, mouseEvent.x(), mouseEvent.y())) {
+				if (cfg.quickActionButtonsEnabled
+					&& mouseEvent.button() == InputConstants.MOUSE_BUTTON_LEFT
+					&& handleQuickActionClick(client, containerScreen, mouseEvent.x(), mouseEvent.y())) {
 					return false;
 				}
 				return true;

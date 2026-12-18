@@ -7,7 +7,9 @@
 		"PlayerTabOverlayAccessor",
 		"AbstractContainerScreenAccessor",
 		"MultiPlayerGameModeMixin",
-		"HudMixin"
+		"HudMixin",
+		"ClientPacketListenerMixin",
+		"FontAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

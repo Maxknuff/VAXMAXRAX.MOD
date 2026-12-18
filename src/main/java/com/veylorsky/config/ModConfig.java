@@ -11,7 +11,7 @@ import java.util.Set;
  * Zentrale, JSON-serialisierbare Konfigurationsstruktur der Veylor Skyblock Mod.
  */
 public final class ModConfig {
-	public int configVersion = 2;
+	public int configVersion = 3;
 
 	// Allgemein & Server-Erkennung
 	public boolean modEnabled = true;
@@ -19,6 +19,7 @@ public final class ModConfig {
 	public boolean allowAllVeylorSubmodes = false;
 	public List<String> veylorHosts = new ArrayList<>(List.of("veylor.net"));
 	public boolean showServerStatusInGui = true;
+	public boolean scoreboardDebugEnabled = false;
 
 	// HUD & Design
 	public boolean hudMasterEnabled = true;
@@ -42,6 +43,9 @@ public final class ModConfig {
 	public boolean bossBarTrackingEnabled = true;
 	public boolean recordDungeonHistory = true;
 	public boolean hotbarTrackingEnabled = true;
+
+	// Mines & Automatisierung
+	public boolean minesAutoDepositEnabled = true;
 
 	// Skills & Slayer/Quests
 	public boolean skillTrackerEnabled = true;
@@ -75,6 +79,7 @@ public final class ModConfig {
 		map.put("skyblock_status", new HudWidgetConfig(true, 0.015, 0.025, 1.0));
 		map.put("player_stats", new HudWidgetConfig(true, 0.015, 0.165, 1.0));
 		map.put("skills_xp", new HudWidgetConfig(true, 0.015, 0.285, 1.0));
+		map.put("mining_progress", new HudWidgetConfig(true, 0.015, 0.395, 1.0));
 		map.put("top_status", new HudWidgetConfig(true, 0.36, 0.025, 1.0));
 		map.put("dungeon_boss", new HudWidgetConfig(true, 0.36, 0.145, 1.0));
 		map.put("economy_profit", new HudWidgetConfig(true, 0.76, 0.025, 1.0));

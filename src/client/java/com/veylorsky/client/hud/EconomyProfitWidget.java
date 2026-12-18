@@ -13,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Zeigt realen Session-Gewinn/Verlust, Coins/Stunde und erfassten Inventarwert aus PriceCache.
+ * Zeigt niemals erfundene Profitwerte an, wenn keine reale Datengrundlage vorliegt.
  */
 public final class EconomyProfitWidget implements HudWidget {
 	@Override
@@ -44,8 +45,7 @@ public final class EconomyProfitWidget implements HudWidget {
 			return false;
 		}
 		return ProfitTracker.getInstance().hasRecordedActivity()
-			|| LiveGameDataTracker.getInstance().getInventoryRealValue() > 0
-			|| PriceCache.getInstance().size() > 0;
+			|| LiveGameDataTracker.getInstance().getInventoryRealValue() > 0;
 	}
 
 	@Override
@@ -62,8 +62,9 @@ public final class EconomyProfitWidget implements HudWidget {
 
 		String netStr = profit.hasRecordedActivity()
 			? NumberFormatter.formatSignedCoins(net)
-			: (previewMode ? "Live Profit" : "0");
-		int netColor = net > 0 ? UiTheme.SUCCESS : (net < 0 ? UiTheme.DANGER : UiTheme.TEXT_PRIMARY);
+			: (previewMode ? "Live Profit" : "-");
+		int netColor = !profit.hasRecordedActivity() ? UiTheme.TEXT_MUTED
+			: (net > 0 ? UiTheme.SUCCESS : (net < 0 ? UiTheme.DANGER : UiTheme.TEXT_PRIMARY));
 		drawRow(g, font, "Netto", netStr, 20, netColor);
 
 		String cphStr = profit.hasRecordedActivity()

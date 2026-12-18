@@ -23,6 +23,7 @@ public final class HudManager {
 		new SkyBlockStatusWidget(),
 		new PlayerStatsWidget(),
 		new SkillsXpWidget(),
+		new MiningProgressWidget(),
 		new TopStatusWidget(),
 		new DungeonBossWidget(),
 		new EconomyProfitWidget(),

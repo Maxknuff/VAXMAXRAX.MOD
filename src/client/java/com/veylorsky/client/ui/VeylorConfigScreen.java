@@ -2,6 +2,7 @@ package com.veylorsky.client.ui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.veylorsky.VeylorSkyMod;
+import com.veylorsky.client.VeylorSkyClient;
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
 import com.veylorsky.client.hud.HudManager;
@@ -16,7 +17,9 @@ import com.veylorsky.parser.BossBarClassifier;
 import com.veylorsky.parser.ScoreboardParser;
 import com.veylorsky.skyblock.DungeonTracker;
 import com.veylorsky.skyblock.SkillTracker;
+import com.veylorsky.util.GermanNumberParser;
 import com.veylorsky.util.NumberFormatter;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -193,6 +196,13 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.allowAllVeylorSubmodes, v -> cfg.allowAllVeylorSubmodes = v));
 		allSettings.add(toggle(Category.GENERAL, "Verbindungsstatus im Dashboard", "Zeigt den aktuellen Veylor-Erkennungsstatus oben im Menü.",
 			() -> cfg.showServerStatusInGui, v -> cfg.showServerStatusInGui = v));
+		allSettings.add(toggle(Category.GENERAL, "Scoreboard-Diagnose-Modus", "Protokolliert empfangene Scoreboard-Daten gedrosselt und zeigt Live-Details unten.",
+			() -> cfg.scoreboardDebugEnabled, v -> cfg.scoreboardDebugEnabled = v));
+		allSettings.add(action(Category.GENERAL, "Scoreboard-Diagnose ins Log", "Schreibt die aktuell empfangenen Scoreboard-Zeilen und Treffer sofort ins Log.",
+			"Jetzt loggen", () -> {
+				LiveGameDataTracker.getInstance().logDiagnosticSnapshotNow("Manuell im Menü");
+				setNotice("Scoreboard-Diagnose ins Log geschrieben.");
+			}));
 
 		// --- HUD & DESIGN ---
 		allSettings.add(action(Category.HUD, "Interaktiven HUD-Editor öffnen", "Positionen per Drag & Drop verschieben und per Mausrad skalieren.",
@@ -293,6 +303,8 @@ public final class VeylorConfigScreen extends Screen {
 			() -> cfg.quickActionButtonsEnabled, v -> cfg.quickActionButtonsEnabled = v));
 		allSettings.add(toggle(Category.INVENTORY, "Item-Schutz (Slot Lock)", "Schützt markierte Items (Taste L) vor Q-Drop und Verkauf in fremden Menüs.",
 			() -> cfg.itemLockEnabled, v -> cfg.itemLockEnabled = v));
+		allSettings.add(toggle(Category.INVENTORY, "Mines Auto-Einlagerung (/mines)", "Lagert in der Mines-Truhe automatisch Cobblestone, Deepslate und Tuff ein.",
+			() -> cfg.minesAutoDepositEnabled, v -> cfg.minesAutoDepositEnabled = v));
 		allSettings.add(action(Category.INVENTORY, "Geschützte Items zurücksetzen",
 			"Aktuell geschützt: " + cfg.lockedItemFingerprints.size() + " Item-Profile.",
 			"Alle entsperren", () -> {
@@ -479,7 +491,9 @@ public final class VeylorConfigScreen extends Screen {
 				item.render(g, m.bodyX(), curY, itemW, mouseX, mouseY, delta);
 				curY += item.height() + 6;
 			}
-			if (activeCategory == Category.ECONOMY) {
+			if (activeCategory == Category.GENERAL && ConfigManager.getInstance().getConfig().scoreboardDebugEnabled) {
+				curY = renderScoreboardDiagnostics(g, m.bodyX(), curY + 4, itemW);
+			} else if (activeCategory == Category.ECONOMY) {
 				curY = renderPriceCacheBrowser(g, m.bodyX(), curY + 4, itemW);
 			} else if (activeCategory == Category.DUNGEONS) {
 				curY = renderDungeonHistory(g, m.bodyX(), curY + 4, itemW);
@@ -571,13 +585,17 @@ public final class VeylorConfigScreen extends Screen {
 		String hotbar = live.getHotbarExtraStatus();
 		UiRenderer.drawGlassCard(g, x, y, w, 58, 6, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
 		g.text(font, "Obere Statusbars & Hotbar-Infos", x + 10, y + 8, UiTheme.secondaryAccent(), false);
-		g.text(font, "Pet: " + (pet != null ? font.plainSubstrByWidth(pet.label(), w - 50) : "Keines erkannt"),
+		String petTxt = pet != null ? ResourcePackTextHelper.sanitizePlainText(pet.label(), font) : "";
+		g.text(font, "Pet: " + (!petTxt.isBlank() ? font.plainSubstrByWidth(petTxt, w - 50) : "Keines erkannt"),
 			x + 10, y + 21, pet != null ? UiTheme.GOLD : UiTheme.TEXT_MUTED, false);
-		String progTxt = mining != null ? mining.label() + " (" + Math.round(mining.progress() * 100f) + "%)"
-			: (serverBar != null ? serverBar.label() : "Keine Mining-/Statusbar");
+		String miningLbl = mining != null ? ResourcePackTextHelper.sanitizePlainText(mining.label(), font) : "";
+		String serverLbl = serverBar != null ? ResourcePackTextHelper.sanitizePlainText(serverBar.label(), font) : "";
+		String progTxt = mining != null ? miningLbl + " (" + Math.round(mining.progress() * 100f) + "%)"
+			: (serverBar != null ? serverLbl : "Keine Mining-/Statusbar");
 		g.text(font, "Status/Mining: " + font.plainSubstrByWidth(progTxt, w - 95),
 			x + 10, y + 33, mining != null ? UiTheme.SUCCESS : UiTheme.TEXT_SECONDARY, false);
-		g.text(font, "Hotbar-Extra: " + (hotbar.isBlank() ? "Keine Zusatzdaten" : font.plainSubstrByWidth(hotbar, w - 85)),
+		String cleanHotbar = ResourcePackTextHelper.sanitizePlainText(hotbar, font);
+		g.text(font, "Hotbar-Extra: " + (cleanHotbar.isBlank() ? "Keine Zusatzdaten" : font.plainSubstrByWidth(cleanHotbar, w - 85)),
 			x + 10, y + 45, UiTheme.TEXT_SECONDARY, false);
 		y += 66;
 
@@ -635,7 +653,8 @@ public final class VeylorConfigScreen extends Screen {
 		for (int i = 0; i < limit; i++) {
 			PriceEntry e = entries.get(i);
 			UiRenderer.drawGlassCard(g, x, y, w, 24, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
-			String name = font.plainSubstrByWidth(e.displayName != null ? e.displayName : e.itemId, w - 180);
+			String rawName = e.displayName != null ? e.displayName : e.itemId;
+			String name = font.plainSubstrByWidth(ResourcePackTextHelper.sanitizePlainText(rawName, font), w - 180);
 			g.text(font, name, x + 8, y + 8, UiTheme.TEXT_PRIMARY, false);
 			Double price = e.getPreferredUnitPrice();
 			String info = (price != null ? NumberFormatter.formatCoins(price) + " Coins" : "-")
@@ -661,10 +680,12 @@ public final class VeylorConfigScreen extends Screen {
 		for (int i = 0; i < limit; i++) {
 			DungeonTracker.DungeonRunRecord r = runs.get(i);
 			UiRenderer.drawGlassCard(g, x, y, w, 24, 5, UiTheme.PANEL_BG_CARD, UiTheme.BORDER_SUBTLE);
-			String title = font.plainSubstrByWidth(r.name(), w - 150);
+			String title = font.plainSubstrByWidth(ResourcePackTextHelper.sanitizePlainText(r.name(), font), w - 150);
 			g.text(font, title, x + 8, y + 8, r.victory() ? UiTheme.SUCCESS : UiTheme.WARNING, false);
 			String stats = NumberFormatter.formatDurationMs(r.durationMs())
-				+ (r.lastBossName() != null && !r.lastBossName().isBlank() ? " • " + r.lastBossName() : "");
+				+ (r.lastBossName() != null && !r.lastBossName().isBlank()
+					? " • " + ResourcePackTextHelper.sanitizePlainText(r.lastBossName(), font)
+					: "");
 			stats = font.plainSubstrByWidth(stats, 136);
 			g.text(font, stats, x + w - 8 - font.width(stats), y + 8, UiTheme.TEXT_SECONDARY, false);
 			y += 28;
@@ -693,6 +714,39 @@ public final class VeylorConfigScreen extends Screen {
 			y += 30;
 		}
 		return y;
+	}
+
+	private int renderScoreboardDiagnostics(GuiGraphicsExtractor g, int x, int y, int w) {
+		var snap = LiveGameDataTracker.getInstance().getDiagnosticSnapshot();
+		List<LiveGameDataTracker.ScoreboardLineDebug> lines = snap.lines();
+		int maxLines = Math.min(10, lines.size());
+		int boxH = 56 + maxLines * 11 + (lines.isEmpty() ? 14 : 0);
+
+		UiRenderer.drawGlassCard(g, x, y, w, boxH, 6, UiTheme.PANEL_BG_CARD, UiTheme.secondaryAccent());
+		g.text(font, "Scoreboard-Diagnose (Live)", x + 10, y + 8, UiTheme.primaryAccent(), false);
+
+		String meta = "Quelle: " + snap.sourceSlot() + " | Obj: " + snap.objectiveName()
+			+ " | Packet: " + snap.lastPacketEvent();
+		g.text(font, font.plainSubstrByWidth(meta, w - 20), x + 10, y + 20, UiTheme.TEXT_SECONDARY, false);
+
+		String coinsTxt = snap.parsedCoins() != null ? NumberFormatter.formatExactCoins(snap.parsedCoins()) : "Keine";
+		String eval = "Titel: '" + ResourcePackTextHelper.sanitizePlainText(GermanNumberParser.stripFormatting(snap.rawTitle()), font)
+			+ "' -> Coins: " + coinsTxt + " (" + snap.coinReason() + ")";
+		g.text(font, font.plainSubstrByWidth(eval, w - 20), x + 10, y + 32, UiTheme.GOLD, false);
+
+		int ly = y + 46;
+		if (lines.isEmpty()) {
+			g.text(font, "Keine Scoreboard-Zeilen empfangen (Server verbunden?).", x + 10, ly, UiTheme.TEXT_MUTED, false);
+		} else {
+			for (int i = 0; i < maxLines; i++) {
+				var l = lines.get(i);
+				String cleanLine = ResourcePackTextHelper.sanitizePlainText(GermanNumberParser.stripFormatting(l.combinedLine()), font);
+				String row = "#" + l.index() + " [" + l.teamName() + "/" + l.formatType() + "] " + cleanLine;
+				g.text(font, font.plainSubstrByWidth(row, w - 20), x + 10, ly, UiTheme.TEXT_PRIMARY, false);
+				ly += 11;
+			}
+		}
+		return y + boxH + 6;
 	}
 
 	private List<SettingItem> getFilteredSettings(String query) {
@@ -725,7 +779,7 @@ public final class VeylorConfigScreen extends Screen {
 			setFocused(null);
 		}
 
-		if (event.button() == 0) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			// 2. Schließen-Button (✕)
 			if (UiRenderer.isHovered(mx, my, m.closeBtnX(), m.closeBtnY(), m.closeBtnSize(), m.closeBtnSize())) {
 				playClickSound();
@@ -800,7 +854,7 @@ public final class VeylorConfigScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
-		if (event.button() == 0) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			LayoutMetrics m = computeLayout();
 			if (draggingScrollbar) {
 				updateScrollFromMouse(event.y(), m);
@@ -855,6 +909,13 @@ public final class VeylorConfigScreen extends Screen {
 			return searchBox.keyPressed(event);
 		}
 		if (event.key() == InputConstants.KEY_ESCAPE) {
+			onClose();
+			return true;
+		}
+		if (System.currentTimeMillis() - openTimeMs > 250L
+			&& (event.key() == InputConstants.KEY_RSHIFT
+				|| (VeylorSkyClient.getOpenConfigKey() != null
+					&& KeyMappingHelper.isActiveAndMatches(VeylorSkyClient.getOpenConfigKey(), event)))) {
 			onClose();
 			return true;
 		}

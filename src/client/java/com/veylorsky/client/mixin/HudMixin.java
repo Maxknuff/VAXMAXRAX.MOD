@@ -1,16 +1,18 @@
 package com.veylorsky.client.mixin;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.scores.Objective;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Erfasst alle ActionBar-/Hotbar-Overlay-Nachrichten (auch über {@code ClientboundSetActionBarTextPacket}),
- * da {@code ClientReceiveMessageEvents} nur System-Chat-Overlays abdeckt.
+ * Erfasst ActionBar-/Hotbar-Overlay-Nachrichten sowie direkt das aktiv gerenderte
+ * Sidebar-Scoreboard-Objective von Minecraft 26.3.
  */
 @Mixin(Hud.class)
 public class HudMixin {
@@ -24,5 +26,12 @@ public class HudMixin {
 			return;
 		}
 		LiveGameDataTracker.getInstance().onActionBarReceived(message);
+	}
+
+	@Inject(method = "displayScoreboardSidebar", at = @At("HEAD"))
+	private void veylorsky$onDisplayScoreboardSidebar(GuiGraphicsExtractor graphics, Objective objective, CallbackInfo ci) {
+		if (objective != null) {
+			LiveGameDataTracker.getInstance().onSidebarObjectiveRendered(objective);
+		}
 	}
 }

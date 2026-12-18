@@ -2,15 +2,18 @@ package com.veylorsky.client.hud;
 
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
+import com.veylorsky.client.ui.ResourcePackTextHelper;
 import com.veylorsky.client.ui.UiRenderer;
 import com.veylorsky.client.ui.UiTheme;
 import com.veylorsky.util.NumberFormatter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 
 /**
- * Zeigt reale Spieler-Werte (Leben, Verteidigung, Mana, Hotbar-Aktivitäten, Ping und FPS).
+ * Zeigt reale Spieler-Werte (Leben, Verteidigung, Mana, Hotbar-Aktivitäten, Ping und FPS)
+ * mit voller Resource-Pack-Unterstützung ohne leere Kästchen.
  */
 public final class PlayerStatsWidget implements HudWidget {
 	private int dynamicHeight = 58;
@@ -27,7 +30,7 @@ public final class PlayerStatsWidget implements HudWidget {
 
 	@Override
 	public int getBaseWidth() {
-		return 178;
+		return 184;
 	}
 
 	@Override
@@ -51,13 +54,14 @@ public final class PlayerStatsWidget implements HudWidget {
 		Double def = tracker.getLiveDefense();
 		Double mana = tracker.getLiveMana();
 		Double maxMana = tracker.getLiveMaxMana();
-		String hotbarExtra = tracker.getHotbarExtraStatus();
+		Component hotbarComp = ResourcePackTextHelper.sanitizeForHud(tracker.getHotbarExtraComponent(), font);
+		String hotbarPlain = ResourcePackTextHelper.sanitizePlainText(tracker.getHotbarExtraStatus(), font);
 		Double petXp = tracker.getLastPetXpGain();
 		int ping = tracker.getPlayerPingMs();
 		int fps = mc.getFps();
 
 		boolean hasMana = mana != null && maxMana != null && maxMana > 0;
-		boolean hasHotbarExtra = hotbarExtra != null && !hotbarExtra.isBlank();
+		boolean hasHotbarExtra = !hotbarPlain.isBlank();
 		boolean hasPetXp = petXp != null && petXp > 0;
 		dynamicHeight = 58 + (hasMana ? 12 : 0) + (hasHotbarExtra ? 12 : 0) + (hasPetXp ? 12 : 0);
 
@@ -88,8 +92,15 @@ public final class PlayerStatsWidget implements HudWidget {
 		}
 
 		if (hasHotbarExtra) {
-			String cleanExtra = font.plainSubstrByWidth(hotbarExtra, getBaseWidth() - 52);
-			drawRow(g, font, "Hotbar", cleanExtra, y, UiTheme.SUCCESS);
+			g.text(font, "Hotbar:", 8, y, UiTheme.TEXT_SECONDARY, false);
+			int cw = font.width(hotbarComp);
+			int maxW = getBaseWidth() - 52;
+			if (cw <= maxW && !hotbarComp.getString().isBlank()) {
+				g.text(font, hotbarComp, getBaseWidth() - 8 - cw, y, UiTheme.SUCCESS, false);
+			} else {
+				String cut = font.plainSubstrByWidth(hotbarPlain, maxW);
+				g.text(font, cut, getBaseWidth() - 8 - font.width(cut), y, UiTheme.SUCCESS, false);
+			}
 			y += 12;
 		}
 

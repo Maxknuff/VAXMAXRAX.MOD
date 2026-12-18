@@ -2,12 +2,14 @@ package com.veylorsky.parser;
 
 import com.veylorsky.util.GermanNumberParser;
 
+import java.util.Locale;
 import java.util.OptionalDouble;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Parst Chat-Ereignisse von Veylor (Coins-Transaktionen, /itemwert, Skill-Level-Ups, Dungeon/Boss-Events).
+ * Parst Chat-Ereignisse von Veylor (Coins-Transaktionen aus Basar/AH/Market/Jobs,
+ * /itemwert, Skill-Level-Ups, Dungeon/Boss-Events und strenge Slayer-Meldungen).
  */
 public final class ChatMessageParser {
 	public enum EventType {
@@ -33,31 +35,32 @@ public final class ChatMessageParser {
 		public static final ParsedChatEvent NONE = new ParsedChatEvent(EventType.NONE, null, "", "", null);
 	}
 
-	// Beispiele: "Itemwert von Diamant: 125 Coins", "Durchschnittspreis für Netheritbarren (7d): 4.500 Coins"
 	private static final Pattern ITEMWERT_PATTERN = Pattern.compile(
-		"(?:itemwert|durchschnittspreis|marktwert)(?:\\s+(?:von|für))?\\s+(.+?)\\s*[:\\-]\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$)?",
+		"(?:itemwert|durchschnittspreis|marktwert)(?:\\s+(?:von|für))?\\s+(.+?)\\s*[:\\-]\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler)?",
 		Pattern.CASE_INSENSITIVE
 	);
 
-	// Beispiele: "+1.250 Coins", "Du hast 5.000 Coins erhalten", "Verkauft für 12.500 Coins"
 	private static final Pattern COIN_GAIN_PATTERN = Pattern.compile(
-		"(?:\\+\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins"
-			+ "|([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins\\s*(?:erhalten|bekommen|gutgeschrieben|verdient|gewonnen)"
-			+ "|(?:erhalten|bekommen|verkauft für|gewinn(?: von)?|belohnung:?)[\\s:]*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins)",
+		"(?:\\+\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler)"
+			+ "|(?:für\\s+)?([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler)\\s*(?:erhalten|bekommen|gutgeschrieben|verdient|gewonnen|verkauft|versteigert)"
+			+ "|(?:erhalten|bekommen|verkauft für|verkaufsauftrag.*?für|auktion verkauft[^\\d]*|basar[^\\d]*\\+?|gewinn(?: von)?|belohnung:?)[\\s:]*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler))",
 		Pattern.CASE_INSENSITIVE
 	);
 
-	// Beispiele: "-500 Coins", "Du hast 1.500 Coins bezahlt", "Gekauft für 3.200 Coins"
 	private static final Pattern COIN_SPEND_PATTERN = Pattern.compile(
-		"(?:-\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins"
-			+ "|([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins\\s*(?:bezahlt|ausgegeben|abgezogen|verloren)"
-			+ "|(?:bezahlt|ausgegeben|gekauft für|kosten:?)[\\s:]*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*coins)",
+		"(?:-\\s*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler)"
+			+ "|(?:für\\s+)?([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler)\\s*(?:bezahlt|ausgegeben|abgezogen|verloren|überwiesen|gekauft|ersteigert)"
+			+ "|(?:bezahlt|ausgegeben|gekauft für|kaufauftrag.*?für|ersteigert für|abgebucht|kosten:?)[\\s:]*([\\d.,]+\\s*(?:k|tsd|m|mio|b|mrd)?)\\s*(?:coins|€|\\$|taler))",
 		Pattern.CASE_INSENSITIVE
 	);
 
-	// Beispiele: "Skill Bergbau Level 42 erreicht!", "Bergbau auf Stufe 15 aufgestiegen"
 	private static final Pattern SKILL_LVL_PATTERN = Pattern.compile(
 		"(?:skill\\s+)?([A-Za-zÄÖÜäöüß\\-]{3,24})\\s+(?:auf\\s+)?(?:level|stufe|lvl)\\s+(\\d+)",
+		Pattern.CASE_INSENSITIVE
+	);
+
+	private static final Pattern SLAYER_PROGRESS_PATTERN = Pattern.compile(
+		"(?:slayer|kopfgeld|jagdauftrag).*?(?:gestartet|aktiv|abgeschlossen|besiegt|erledigt|fortschritt|töte|\\d+\\s*/\\s*\\d+)",
 		Pattern.CASE_INSENSITIVE
 	);
 
@@ -69,10 +72,11 @@ public final class ChatMessageParser {
 			return ParsedChatEvent.NONE;
 		}
 		String clean = GermanNumberParser.stripFormatting(rawMessage);
-		String lower = clean.toLowerCase();
+		String norm = GermanNumberParser.normalizeStyledUnicode(clean);
+		String lower = norm.toLowerCase(Locale.ROOT);
 
 		// 1. /itemwert Antwort erkennen
-		Matcher itemwert = ITEMWERT_PATTERN.matcher(clean);
+		Matcher itemwert = ITEMWERT_PATTERN.matcher(norm);
 		if (itemwert.find()) {
 			String itemName = itemwert.group(1).replaceAll("\\([^)]*\\)", "").trim();
 			OptionalDouble price = GermanNumberParser.parseFirstNumber(itemwert.group(2));
@@ -101,7 +105,7 @@ public final class ChatMessageParser {
 
 		// 4. Skill Level-Up
 		if (lower.contains("aufgestiegen") || lower.contains("level up") || lower.contains("neue stufe") || lower.contains("level erreicht")) {
-			Matcher skillMatcher = SKILL_LVL_PATTERN.matcher(clean);
+			Matcher skillMatcher = SKILL_LVL_PATTERN.matcher(norm);
 			if (skillMatcher.find()) {
 				int lvl = Integer.parseInt(skillMatcher.group(2));
 				return new ParsedChatEvent(EventType.SKILL_LEVEL_UP, null, skillMatcher.group(1).trim(), clean, lvl);
@@ -109,27 +113,34 @@ public final class ChatMessageParser {
 		}
 
 		// 5. Coin-Transaktionen (Einnahmen & Ausgaben)
-		Matcher spendMatcher = COIN_SPEND_PATTERN.matcher(clean);
+		Matcher spendMatcher = COIN_SPEND_PATTERN.matcher(norm);
 		if (spendMatcher.find()) {
 			String token = firstNonNullGroup(spendMatcher);
 			OptionalDouble amt = GermanNumberParser.parseFirstNumber(token);
 			if (amt.isPresent() && amt.getAsDouble() > 0) {
-				return new ParsedChatEvent(EventType.COIN_EXPENSE, amt.getAsDouble(), "Ausgabe", clean, null);
+				String src = lower.contains("basar") || lower.contains("bazaar") ? "Basar"
+					: (lower.contains("auktion") || lower.contains("ah") ? "Auktionshaus"
+					: (lower.contains("markt") || lower.contains("shop") ? "Markt" : "Ausgabe"));
+				return new ParsedChatEvent(EventType.COIN_EXPENSE, amt.getAsDouble(), src, clean, null);
 			}
 		}
 
-		Matcher gainMatcher = COIN_GAIN_PATTERN.matcher(clean);
+		Matcher gainMatcher = COIN_GAIN_PATTERN.matcher(norm);
 		if (gainMatcher.find()) {
 			String token = firstNonNullGroup(gainMatcher);
 			OptionalDouble amt = GermanNumberParser.parseFirstNumber(token);
 			if (amt.isPresent() && amt.getAsDouble() > 0) {
-				return new ParsedChatEvent(EventType.COIN_INCOME, amt.getAsDouble(), "Einnahme", clean, null);
+				String src = lower.contains("basar") || lower.contains("bazaar") ? "Basar"
+					: (lower.contains("auktion") || lower.contains("ah") ? "Auktionshaus"
+					: (lower.contains("markt") || lower.contains("shop") ? "Markt" : "Einnahme"));
+				return new ParsedChatEvent(EventType.COIN_INCOME, amt.getAsDouble(), src, clean, null);
 			}
 		}
 
-		// 6. Slayer / Jagdauftrag
-		if (lower.contains("slayer") || lower.contains("kopfgeld") || lower.contains("jagdauftrag")) {
-			return new ParsedChatEvent(EventType.SLAYER_UPDATE, null, "Auftrag", clean, null);
+		// 6. Slayer / Jagdauftrag (strenges Muster, keine Zufallstreffer)
+		if (SLAYER_PROGRESS_PATTERN.matcher(norm).find()) {
+			String subject = lower.contains("slayer") ? "Slayer-Auftrag" : "Jagdauftrag";
+			return new ParsedChatEvent(EventType.SLAYER_UPDATE, null, subject, clean, null);
 		}
 
 		return ParsedChatEvent.NONE;

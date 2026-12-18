@@ -6,6 +6,7 @@ import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.ModConfig;
 import com.veylorsky.util.GermanNumberParser;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -15,9 +16,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 /**
- * Verbessert den Chat (Zeitstempel, Spam-/Duplikat-Schutz, Leerzeilen-Filter)
- * und leitet Chat- & Title-Nachrichten an den Live-Tracker weiter.
- * ActionBar-/Hotbar-Nachrichten werden zentral über {@code HudMixin} erfasst.
+ * Verbessert den Chat (Zeitstempel, Spam-/Duplikat-Schutz, Leerzeilen-Filter),
+ * erkennt gesendete Befehle (z. B. {@code /mines}) und leitet System-/Title-Nachrichten
+ * getrennt vom globalen Spieler-Chat an den Live-Tracker weiter.
  */
 public final class ChatEnhancer {
 	private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
@@ -27,11 +28,15 @@ public final class ChatEnhancer {
 	private int repeatCount = 1;
 
 	public void register() {
+		ClientSendMessageEvents.COMMAND.register(command -> {
+			MinesAutoDepositManager.getInstance().onCommandSent(command);
+		});
+
 		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
 			if (overlay) {
 				return true;
 			}
-			LiveGameDataTracker.getInstance().onChatOrSystemMessage(message);
+			LiveGameDataTracker.getInstance().onSystemGameMessage(message);
 			return shouldAllowMessage(message);
 		});
 
@@ -43,7 +48,7 @@ public final class ChatEnhancer {
 		});
 
 		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, timestamp) -> {
-			LiveGameDataTracker.getInstance().onChatOrSystemMessage(message);
+			LiveGameDataTracker.getInstance().onPlayerChatMessage(message);
 		});
 
 		ClientReceiveMessageEvents.TITLE.register(title -> {

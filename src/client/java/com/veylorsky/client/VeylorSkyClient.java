@@ -44,13 +44,17 @@ public final class VeylorSkyClient implements ClientModInitializer {
 	private static Supplier<Screen> pendingScreenSupplier = null;
 	private static int pendingScreenDelayTicks = 0;
 
-	private KeyMapping openConfigKey;
+	private static KeyMapping openConfigKey;
 	private KeyMapping openHudEditorKey;
 	private KeyMapping openQuickMenuKey;
 	private KeyMapping lockItemKey;
 	private KeyMapping toggleHudKey;
 
 	private boolean configKeyWasDown = false;
+
+	public static KeyMapping getOpenConfigKey() {
+		return openConfigKey;
+	}
 
 	/**
 	 * Öffnet einen Screen verzögert im nächsten Client-Tick, damit z. B. das Schließen
@@ -93,7 +97,8 @@ public final class VeylorSkyClient implements ClientModInitializer {
 				if (s.getFocused() instanceof EditBox box && box.canConsumeInput()) {
 					return;
 				}
-				if (KeyMappingHelper.isActiveAndMatches(openConfigKey, keyEvent)) {
+				if (keyEvent.key() == InputConstants.KEY_RSHIFT || KeyMappingHelper.isActiveAndMatches(openConfigKey, keyEvent)) {
+					configKeyWasDown = true;
 					client.gui.setScreen(new VeylorConfigScreen(s));
 				}
 			});

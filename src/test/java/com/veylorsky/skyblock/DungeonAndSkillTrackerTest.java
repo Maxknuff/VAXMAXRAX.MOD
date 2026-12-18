@@ -41,4 +41,32 @@ class DungeonAndSkillTrackerTest {
 		assertEquals(0.6, data.getProgressFraction(), 0.01);
 		assertTrue(data.getXpPerHour() > 0);
 	}
+
+	@Test
+	void slayerRequiresTwoRelatedSignalsAndExpiresOnInactivity() {
+		SlayerAndQuestTracker slayer = SlayerAndQuestTracker.getInstance();
+		slayer.reset();
+
+		long t0 = 1_000_000L;
+		// Einzelne Nachricht darf Tracker noch nicht aktivieren
+		slayer.recordSignal("Zombie-Slayer Tier II", "Auftrag weiterhin aktiv: 4/20 Zombies", t0);
+		assertFalse(slayer.hasObservedQuest(t0));
+		assertTrue(slayer.isAwaitingConfirmation());
+
+		// Völlig anderes Thema aktiviert keinen kombinierten Tracker
+		slayer.recordSignal("Skelett-Slayer Tier I", "Skelett-Auftrag: 1/10 Skelette", t0 + 5_000L);
+		assertFalse(slayer.hasObservedQuest(t0 + 5_000L));
+
+		// Zweite passende Nachricht innerhalb des Zeitfensters aktiviert den Tracker
+		slayer.recordSignal("Skelett-Slayer Tier I", "Skelett-Auftrag: 2/10 Skelette", t0 + 10_000L);
+		assertTrue(slayer.hasObservedQuest(t0 + 10_000L));
+		assertEquals("Skelett-Slayer Tier I", slayer.getActiveQuestName());
+
+		// Abschluss aktualisiert Zähler
+		slayer.recordQuestCompleted("Skelett-Slayer Tier I", t0 + 20_000L);
+		assertEquals(1, slayer.getCompletedCount());
+
+		// Nach langer Inaktivität automatischer Reset
+		assertFalse(slayer.hasObservedQuest(t0 + 20_000L + SlayerAndQuestTracker.INACTIVITY_TIMEOUT_MS + 1_000L));
+	}
 }

@@ -29,12 +29,14 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 
 ### SkyBlock- & Server-Informationen
 - **Automatische Veylor-Erkennung:** Erkennt Verbindungen zu `veylor.net` sowie den aktiven Spielmodus (`Veylor SkyBlock`, `Veylor Dungeon / Boss-Arena`, `Veylor Survival`, `Veylor Lobby`). Serverabhängige Features werden standardmäßig nur auf **Veylor SkyBlock** aktiviert.
-- **Scoreboard- & Status-HUD:** Liest reale Werte wie Kontostand (`Coins` / `Geld`, auch bei Small-Caps und modernen Scoreboard-Formaten), Bank/Clanbank, Insel-Level und aktuelle Zone/Ort.
+- **Scoreboard- & Status-HUD (Minecraft 26.3 Mixin + Team/FixedFormat):** Liest reale Werte wie Kontostand (`Coins` / `Geld`, auch bei Custom-Resource-Pack-Glyphen, Small-Caps, Team-Prefix/Suffix und `FixedFormat`), Bank/Clanbank, Insel-Level und aktuelle Zone/Ort. Inklusive optionalem **Scoreboard-Diagnose-Modus** (`/vs debug scoreboard`).
+- **Veylor Resource-Pack-Unterstützung:** Prüft Glyphen gegen das aktiv geladene Server-Resource-Pack, behält native Schriftart-`Component`s bei und verhindert leere Kästchen (`▯`) in HUD und Menüs.
+- **Kompaktes Mining-HUD:** Zeigt optional den erkannten Mining-Fortschritt dezent und ohne Animationen an (z. B. `Mine: 73 %`), frei verschiebbar im HUD-Editor.
 - **Obere Statusanzeigen & BossBar-Trennung:** Erkennt ausgerüstete Pets, Mining-/Skill-Fortschritt und Server-Status separat, sodass sie niemals mit echten Bossgegnern verwechselt werden.
 - **Hotbar- & ActionBar-Analyse:** Liest Leben, Verteidigung, Mana, Skill-XP, Pet-XP und weitere Statusinfos über der Hotbar zuverlässig aus.
 - **Spieler-Statistiken:** Live-Anzeige von Leben, Verteidigung, Mana/Energie (sofern per ActionBar gesendet), Latenz (`ms`) und FPS.
 - **Skills & XP/h-Tracker:** Erfasst Skill-XP aus ActionBar-Meldungen, Level-Ups aus dem Chat und detaillierte Werte direkt aus geöffneten `/skills`-Menüs inklusive live berechneter `XP/h`-Rate.
-- **Slayer- & Auftrags-Tracker:** Zeigt aktive Jagd- und Slayer-Aufträge an, sobald diese vom Server gemeldet werden.
+- **Slayer- & Auftrags-Tracker:** Aktiviert sich erst nach mindestens zwei zusammengehörigen Slayer-Meldungen innerhalb des Zeitfensters (verhindert Fehlauslösungen durch einzelne Chat-Zeilen) und setzt sich bei Inaktivität zurück.
 
 ### Wirtschaft, Basar, Auktionshaus & Itemwerte
 - **Passiver Markt-Scraper:** Liest beim Öffnen von `/bazaar`, `/ah`, `/market` oder `/shop` reale Kauf-/Verkaufspreise und niedrigste Sofortkaufpreise aus den Item-Lores aus.
@@ -48,6 +50,7 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Run-Historie:** Speichert abgeschlossene Runs mit Dauer, Kills, Toden und Bossname lokal in `config/veylorsky/dungeon_history.json`.
 
 ### Quality of Life & Modernes UI
+- **Mines Auto-Einlagerung (`/mines`):** Erkennt gezielt geöffnete Veylor-Mines-Einlagerungstruhen und verschiebt automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff` unter Berücksichtigung freier Truhen-Kapazität.
 - **Item-Schutz (Slot Lock):** Schützt wichtige Ausrüstung per Taste `L` vor versehentlichem Wegwerfen (`Q` / `Ctrl+Q`) oder Verschieben/Verkaufen in fremde Menüs.
 - **Inventar-Suchleiste & Highlighting:** Live-Suchfeld in Truhen, Basar, AH und Inventaren mit cyan-türkiser Hervorhebung passender Slots.
 - **Schnellbefehl-Leiste & Quick-Menü:** Direkter Zugriff auf `/bazaar`, `/ah`, `/market`, `/skills`, `/is`, `/itemwert`, `/pets`, `/guide`, `/ec`.
@@ -71,7 +74,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 1. Installiere **Minecraft 26.3** mit dem **Fabric Loader (`>= 0.20.1`)**.
 2. Lade die passende **Fabric API (`0.169.4+26.3` oder neuer)** in deinen `mods/`-Ordner.
-3. Lege die Datei `veylor-skyblock-mod-1.0.0.jar` in deinen `.minecraft/mods/`-Ordner.
+3. Lege die Datei `veylor-skyblock-mod-1.0.1.jar` in deinen `.minecraft/mods/`-Ordner.
 4. Starte Minecraft über das Fabric-Profil (Java 25 erforderlich).
 
 ---
@@ -94,6 +97,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 - `/vs hud` — Öffnet den interaktiven HUD-Editor
 - `/vs quick` — Öffnet das Schnellmenü
 - `/vs status` — Zeigt den aktuellen Veylor-Modus, Preis-Cache-Größe und Session-Profit im Chat
+- `/vs debug scoreboard` — Zeigt die live empfangenen Scoreboard-Zeilen, Quelle, Objective-Namen und Coin-Erkennungsgrund im Chat & Log
 - `/vs backup` — Erstellt sofort ein Konfigurations-Backup
 - `/vs dungeon start` / `/vs dungeon stop` — Startet oder beendet den lokalen Dungeon-Timer manuell
 
@@ -129,7 +133,7 @@ Voraussetzung: **JDK 25**.
 ```
 
 Die fertige Mod-JAR liegt anschließend unter:
-`build/libs/veylor-skyblock-mod-1.0.0.jar`
+`build/libs/veylor-skyblock-mod-1.0.1.jar`
 
 Tests ausführen:
 

@@ -58,6 +58,7 @@ public final class VeylorServerEvaluator {
 		boolean hostMatch = isVeylorHost(serverAddress, allowedHosts);
 		StringBuilder combined = new StringBuilder();
 		appendClean(combined, scoreboardTitle);
+		boolean hasScoreboardLines = scoreboardLines != null && !scoreboardLines.isEmpty();
 		if (scoreboardLines != null) {
 			for (String line : scoreboardLines) {
 				appendClean(combined, line);
@@ -79,10 +80,11 @@ public final class VeylorServerEvaluator {
 			return ServerMode.VEYLOR_DUNGEON;
 		}
 
-		// SkyBlock Marker (Scoreboard / Tab / Insel / IS-Level / Basar)
+		// SkyBlock Marker (Scoreboard / Tab / Insel / Mines / Basar / Kontostand)
 		if (containsAny(text,
 			"skyblock", "sky block", "insel", "island", "insel-level", "is-level", "is level",
-			"insellimit", "minion", "cobble", "sky-welt", "deine insel", "skywelt", "basar", "bazaar")) {
+			"insellimit", "minion", "cobble", "sky-welt", "deine insel", "skywelt", "basar", "bazaar",
+			"mines", "mine:")) {
 			return ServerMode.VEYLOR_SKYBLOCK;
 		}
 
@@ -96,7 +98,11 @@ public final class VeylorServerEvaluator {
 			return ServerMode.VEYLOR_LOBBY;
 		}
 
-		// Auf Veylor.NET verbunden, aber Scoreboard noch nicht geladen oder neutral
+		// Wenn Veylor-Host verbunden ist und das Scoreboard RP-Logo + Geld/Coins/Bank/Welt zeigt (ohne Lobby/Survival-Marker)
+		if (hasScoreboardLines && containsAny(text, "coins", "geld", "kontostand", "guthaben", "bank", "münzen", "taler")) {
+			return ServerMode.VEYLOR_SKYBLOCK;
+		}
+
 		return ServerMode.VEYLOR_LOBBY;
 	}
 

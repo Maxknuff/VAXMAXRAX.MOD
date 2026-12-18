@@ -6,13 +6,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.OptionalDouble;
+import java.util.regex.Pattern;
 
 /**
  * Extrahiert verifizierbare Live-Werte (Coins/Geld, Bank, Insel-Level, Zone, Rang, Spielerzahl)
- * aus dem Minecraft-Sidebar-Scoreboard — inkl. Small-Caps-Unicode, mehrzeiliger Werte und
- * moderner 1.20.3+/26.3 Score-Formate ({@code FixedFormat}).
+ * aus dem Minecraft-Sidebar-Scoreboard — inkl. Small-Caps-Unicode, mehrzeiliger Werte,
+ * PUA-Icon-Präfixe aus Resource-Packs und moderner 1.20.3+/26.3 Score-Formate ({@code FixedFormat}).
  */
 public final class ScoreboardParser {
+	private static final Pattern DATE_OR_TIME_PATTERN = Pattern.compile("(?:\\b\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\b|\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b)");
+
 	public record ParsedScoreboard(
 		String title,
 		Double coins,
@@ -22,9 +25,25 @@ public final class ScoreboardParser {
 		String rank,
 		Integer onlinePlayers,
 		String rawTimeOrDate,
-		List<String> cleanLines
+		List<String> cleanLines,
+		String coinMatchReason,
+		String bankMatchReason
 	) {
-		public static final ParsedScoreboard EMPTY = new ParsedScoreboard("", null, null, null, "", "", null, "", List.of());
+		public ParsedScoreboard(
+			String title,
+			Double coins,
+			Double bankCoins,
+			Double islandLevel,
+			String location,
+			String rank,
+			Integer onlinePlayers,
+			String rawTimeOrDate,
+			List<String> cleanLines
+		) {
+			this(title, coins, bankCoins, islandLevel, location, rank, onlinePlayers, rawTimeOrDate, cleanLines, "", "");
+		}
+
+		public static final ParsedScoreboard EMPTY = new ParsedScoreboard("", null, null, null, "", "", null, "", List.of(), "", "");
 	}
 
 	private ScoreboardParser() {
@@ -33,7 +52,7 @@ public final class ScoreboardParser {
 	public static ParsedScoreboard parse(String rawTitle, List<String> rawLines) {
 		String title = GermanNumberParser.stripFormatting(rawTitle);
 		if (rawLines == null || rawLines.isEmpty()) {
-			return new ParsedScoreboard(title, null, null, null, "", "", null, "", List.of());
+			return new ParsedScoreboard(title, null, null, null, "", "", null, "", List.of(), "Keine Scoreboard-Zeilen vorhanden", "");
 		}
 
 		List<String> cleanLines = new ArrayList<>(rawLines.size());
@@ -51,6 +70,8 @@ public final class ScoreboardParser {
 		String rank = "";
 		Integer onlinePlayers = null;
 		String rawTimeOrDate = "";
+		String coinMatchReason = "";
+		String bankMatchReason = "";
 
 		for (int i = 0; i < cleanLines.size(); i++) {
 			String clean = cleanLines.get(i);
@@ -67,6 +88,7 @@ public final class ScoreboardParser {
 				OptionalDouble val = extractValueSameOrNextLine(normalized, cleanLines, i);
 				if (val.isPresent()) {
 					bankCoins = val.getAsDouble();
+					bankMatchReason = "Bank-Label in Zeile " + (i + 1) + " ('" + normalized + "') -> " + bankCoins;
 					continue;
 				}
 			}
@@ -76,6 +98,7 @@ public final class ScoreboardParser {
 				OptionalDouble val = extractValueSameOrNextLine(normalized, cleanLines, i);
 				if (val.isPresent()) {
 					coins = val.getAsDouble();
+					coinMatchReason = "Coin-Label in Zeile " + (i + 1) + " ('" + normalized + "') -> " + coins;
 					continue;
 				}
 			}
@@ -117,33 +140,96 @@ public final class ScoreboardParser {
 			}
 
 			// 7. Datum / Uhrzeit (falls vorhanden)
-			if (rawTimeOrDate.isEmpty() && (lower.matches(".*\\d{2}[.:]\\d{2}.*") || lower.contains("tag "))) {
+			if (rawTimeOrDate.isEmpty() && (DATE_OR_TIME_PATTERN.matcher(lower).find() || lower.contains("tag "))) {
 				rawTimeOrDate = clean;
 			}
 		}
 
-		// Fallback: falls auf Veylor eine Zeile wie "125.450 Coins" oder "12.500 €" ohne Label vorkommt
+		// Fallback A: Zeile mit explizitem Währungssymbol / Währungsnamen ohne Doppelpunkt-Label
 		if (coins == null) {
-			for (String clean : cleanLines) {
-				String norm = GermanNumberParser.normalizeStyledUnicode(clean);
+			for (int i = 0; i < cleanLines.size(); i++) {
+				String norm = GermanNumberParser.normalizeStyledUnicode(cleanLines.get(i));
 				String lower = norm.toLowerCase(Locale.ROOT);
-				if (!isBankLabel(lower) && (lower.contains("coins") || lower.contains("€") || lower.contains("$")
+				if (!isBankLabel(lower) && !isExcludedNonCoinLine(lower)
+					&& (lower.contains("coins") || lower.contains("€") || lower.contains("$")
 					|| lower.contains("taler") || lower.contains("münzen") || lower.contains("⛁"))) {
 					OptionalDouble val = GermanNumberParser.parseFirstNumber(norm);
 					if (val.isPresent()) {
 						coins = val.getAsDouble();
+						coinMatchReason = "Währungs-Fallback in Zeile " + (i + 1) + " ('" + norm + "') -> " + coins;
 						break;
 					}
 				}
 			}
 		}
 
-		return new ParsedScoreboard(title, coins, bankCoins, islandLevel, location, rank, onlinePlayers, rawTimeOrDate, List.copyOf(cleanLines));
+		// Fallback B: Resource-Pack Icon-Glyphe (PUA U+E000..U+F8FF) + reiner Zahlenwert (z. B. "\uE104 125.450,50")
+		if (coins == null) {
+			for (int i = 0; i < cleanLines.size(); i++) {
+				String clean = cleanLines.get(i);
+				String norm = GermanNumberParser.normalizeStyledUnicode(clean);
+				String lower = norm.toLowerCase(Locale.ROOT);
+				if (containsPuaGlyph(clean) && !isBankLabel(lower) && !isExcludedNonCoinLine(lower)
+					&& !DATE_OR_TIME_PATTERN.matcher(lower).find() && !lower.contains("%") && !lower.contains("/")) {
+					String withoutPua = stripPuaGlyphs(norm).trim();
+					// Nur wenn die Zeile neben dem Icon praktisch nur aus der Zahl besteht (nicht z. B. "Icon Spieler: 12")
+					if (withoutPua.matches("^[+\\-]?\\d+(?:[.,]\\d+)*\\s*(?:k|tsd|m|mio|b|mrd|t)?(?:\\s*(?:coins|€|\\$))?$")) {
+						OptionalDouble val = GermanNumberParser.parseFirstNumber(withoutPua);
+						if (val.isPresent()) {
+							coins = val.getAsDouble();
+							coinMatchReason = "PUA-Icon-Zeile " + (i + 1) + " ('" + withoutPua + "') -> " + coins;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (coins == null) {
+			coinMatchReason = "Keine passende Coin-/Geld-Zeile erkannt (" + cleanLines.size() + " Zeilen geprüft)";
+		}
+
+		return new ParsedScoreboard(
+			title, coins, bankCoins, islandLevel, location, rank, onlinePlayers,
+			rawTimeOrDate, List.copyOf(cleanLines), coinMatchReason, bankMatchReason
+		);
+	}
+
+	private static boolean containsPuaGlyph(String text) {
+		for (int i = 0; i < text.length(); ) {
+			int cp = text.codePointAt(i);
+			i += Character.charCount(cp);
+			if ((cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String stripPuaGlyphs(String text) {
+		StringBuilder sb = new StringBuilder(text.length());
+		for (int i = 0; i < text.length(); ) {
+			int cp = text.codePointAt(i);
+			i += Character.charCount(cp);
+			if (!((cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000)) {
+				sb.appendCodePoint(cp);
+			}
+		}
+		return sb.toString();
+	}
+
+	private static boolean isExcludedNonCoinLine(String lower) {
+		return lower.contains("online") || lower.contains("spieler") || lower.contains("ping")
+			|| lower.contains("fps") || lower.contains("level") || lower.contains("lvl")
+			|| lower.contains("rang") || lower.contains("rank") || lower.contains("datum")
+			|| lower.contains("uhr") || lower.contains("zeit") || lower.contains("insel")
+			|| lower.contains("veylor.net");
 	}
 
 	private static boolean isCoinLabel(String lower) {
 		return lower.contains("coins") || lower.contains("guthaben") || lower.contains("geld")
 			|| lower.contains("bargeld") || lower.contains("kontostand") || lower.contains("konto")
+			|| lower.contains("vermögen") || lower.contains("vermoegen")
 			|| lower.contains("münzen") || lower.contains("muenzen") || lower.contains("taler")
 			|| lower.contains("purse") || lower.contains("balance") || lower.contains("money")
 			|| lower.contains("⛁") || lower.contains("€");

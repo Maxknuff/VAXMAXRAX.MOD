@@ -51,9 +51,11 @@ public final class ContainerScreenScraper {
 		}
 
 		String title = GermanNumberParser.normalizeStyledUnicode(screen.getTitle().getString()).toLowerCase(Locale.ROOT);
-		boolean isBazaar = title.contains("basar") || title.contains("bazaar");
+		boolean isBazaar = title.contains("basar") || title.contains("bazaar")
+			|| title.contains("kaufauftrag") || title.contains("verkaufsauftrag") || title.contains("börse");
 		boolean isAuction = title.contains("auktion") || title.contains("auction") || AH_WORD_PATTERN.matcher(title).find();
-		boolean isMarket = title.contains("markt") || title.contains("market") || title.contains("shop") || title.contains("itemwert");
+		boolean isMarket = title.contains("markt") || title.contains("market") || title.contains("shop")
+			|| title.contains("händler") || title.contains("itemwert") || title.contains("angebote");
 		boolean isMarketMenu = isBazaar || isAuction || isMarket;
 		boolean isSkillMenu = title.contains("skill") || title.contains("fähigkeit");
 

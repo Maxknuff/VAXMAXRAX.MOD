@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 /**
  * Parst RPG-ActionBar- / Hotbar-Overlay-Nachrichten:
- * Leben, Verteidigung, Mana/Energie, Skill-XP, Job-/Coin-Belohnungen, Pet-XP und weitere Statusinfos.
+ * Leben, Verteidigung, Mana/Energie, Skill-XP, Job-/Coin-Belohnungen, Pet-XP,
+ * Mining-Fortschritt und weitere Statusinfos.
  */
 public final class ActionBarParser {
 	private static final Pattern HEALTH_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*/\\s*(\\d+(?:[.,]\\d+)?)\\s*(?:❤|♥|HP|Leben)", Pattern.CASE_INSENSITIVE);
@@ -24,6 +25,10 @@ public final class ActionBarParser {
 	);
 	private static final Pattern PET_XP_PATTERN = Pattern.compile(
 		"\\+([\\d.,]+)\\s*Pet[- ]?(?:XP|EP)(?:\\s*\\(([^)]+)\\))?",
+		Pattern.CASE_INSENSITIVE
+	);
+	private static final Pattern MINING_PERCENT_PATTERN = Pattern.compile(
+		"(?:mine|mining|bergbau|abbau(?:fortschritt)?)\\s*[:\\-]?\\s*(\\d{1,3}(?:[.,]\\d+)?)\\s*%",
 		Pattern.CASE_INSENSITIVE
 	);
 	private static final Pattern PROGRESS_PERCENT_PATTERN = Pattern.compile(
@@ -42,6 +47,7 @@ public final class ActionBarParser {
 		Double coinGain,
 		String coinSource,
 		Double petXpGain,
+		Double miningPercent,
 		String extraStatusText
 	) {
 		public ParsedActionBar(
@@ -54,7 +60,24 @@ public final class ActionBarParser {
 			Double skillXpGain,
 			String skillProgressText
 		) {
-			this(health, maxHealth, defense, mana, maxMana, skillName, skillXpGain, skillProgressText, null, null, null, null);
+			this(health, maxHealth, defense, mana, maxMana, skillName, skillXpGain, skillProgressText, null, null, null, null, null);
+		}
+
+		public ParsedActionBar(
+			Double health,
+			Double maxHealth,
+			Double defense,
+			Double mana,
+			Double maxMana,
+			String skillName,
+			Double skillXpGain,
+			String skillProgressText,
+			Double coinGain,
+			String coinSource,
+			Double petXpGain,
+			String extraStatusText
+		) {
+			this(health, maxHealth, defense, mana, maxMana, skillName, skillXpGain, skillProgressText, coinGain, coinSource, petXpGain, null, extraStatusText);
 		}
 	}
 
@@ -63,7 +86,7 @@ public final class ActionBarParser {
 
 	public static ParsedActionBar parse(String rawActionBar) {
 		if (rawActionBar == null || rawActionBar.isBlank()) {
-			return new ParsedActionBar(null, null, null, null, null, null, null, null, null, null, null, null);
+			return new ParsedActionBar(null, null, null, null, null, null, null, null, null, null, null, null, null);
 		}
 		String clean = GermanNumberParser.stripFormatting(rawActionBar);
 		String norm = GermanNumberParser.normalizeStyledUnicode(clean);
@@ -120,13 +143,21 @@ public final class ActionBarParser {
 			petXpGain = parseOpt(petMatcher.group(1));
 		}
 
-		// Zusätzliche Hotbar-Statusinfos (z. B. Fly-Timer, Booster, Abbau-Fortschritt, Cooldowns)
+		Double miningPct = null;
+		Matcher miningMatcher = MINING_PERCENT_PATTERN.matcher(norm);
+		if (miningMatcher.find()) {
+			Double parsed = parseOpt(miningMatcher.group(1));
+			if (parsed != null && parsed >= 0.0 && parsed <= 100.0) {
+				miningPct = parsed;
+			}
+		}
+
 		String extraStatus = extractExtraStatus(clean, norm);
 
 		return new ParsedActionBar(
 			hp, maxHp, def, mana, maxMana,
 			skillName, skillXpGain, skillProgress,
-			coinGain, coinSource, petXpGain, extraStatus
+			coinGain, coinSource, petXpGain, miningPct, extraStatus
 		);
 	}
 
@@ -147,7 +178,6 @@ public final class ActionBarParser {
 				|| PET_XP_PATTERN.matcher(segNorm).find()) {
 				continue;
 			}
-			// Keine reinen Einzelzeichen oder leere Klammern übernehmen
 			if (trimmed.length() >= 3) {
 				if (!extras.isEmpty()) {
 					extras.append(" • ");

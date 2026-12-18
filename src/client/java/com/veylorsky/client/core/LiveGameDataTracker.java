@@ -1,5 +1,6 @@
 package com.veylorsky.client.core;
 
+import com.veylorsky.VeylorSkyMod;
 import com.veylorsky.client.economy.ItemVariantHelper;
 import com.veylorsky.client.mixin.BossHealthOverlayAccessor;
 import com.veylorsky.client.mixin.PlayerTabOverlayAccessor;
@@ -22,6 +23,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.numbers.BlankFormat;
 import net.minecraft.network.chat.numbers.FixedFormat;
 import net.minecraft.network.chat.numbers.NumberFormat;
@@ -44,38 +46,80 @@ import java.util.UUID;
 
 /**
  * Zentrale Sammelstelle für alle Echtzeitdaten aus Scoreboard, Tablist, BossBar, Hotbar/ActionBar, Chat und Inventar.
- * Aktualisiert periodisch (alle 5 Ticks) statt in jedem Render-Frame.
+ * Liest Scoreboard-Daten sowohl über {@code Hud.displayScoreboardSidebar} als auch über Scoreboard-Pakete
+ * und periodische Ticks aus, um jede serverseitige Änderung sofort und zuverlässig zu erfassen.
  */
 public final class LiveGameDataTracker {
+	public record ScoreboardLineDebug(
+		int index,
+		String owner,
+		int scoreValue,
+		String teamName,
+		String leftText,
+		String formatType,
+		String rightText,
+		String combinedLine
+	) {
+	}
+
+	public record ScoreboardDiagnosticSnapshot(
+		long timestampMs,
+		String sourceSlot,
+		String objectiveName,
+		String rawTitle,
+		List<ScoreboardLineDebug> lines,
+		Double parsedCoins,
+		Double parsedBank,
+		String parsedLocation,
+		String coinReason,
+		String lastPacketEvent
+	) {
+		public static final ScoreboardDiagnosticSnapshot EMPTY = new ScoreboardDiagnosticSnapshot(
+			0L, "-", "-", "", List.of(), null, null, "", "Noch kein Scoreboard empfangen", "-"
+		);
+	}
+
 	private static final LiveGameDataTracker INSTANCE = new LiveGameDataTracker();
 
 	private int tickCounter = 0;
+	private boolean scoreboardDirty = false;
+	private String lastPacketEvent = "-";
+	private String lastLoggedDiagnosticSignature = "";
 
 	// Scoreboard & Tablist
 	private ScoreboardParser.ParsedScoreboard scoreboardData = ScoreboardParser.ParsedScoreboard.EMPTY;
 	private List<String> rawScoreboardLines = List.of();
+	private Objective lastRenderedSidebarObjective = null;
+	private ScoreboardDiagnosticSnapshot diagnosticSnapshot = ScoreboardDiagnosticSnapshot.EMPTY;
 	private String tabHeader = "";
 	private String tabFooter = "";
 	private int playerPingMs = -1;
 
-	// Hotbar / ActionBar Daten
+	// Hotbar / ActionBar Daten (inkl. originaler Textkomponenten für Resource-Pack-Fonts)
 	private Double liveHealth = null;
 	private Double liveMaxHealth = null;
 	private Double liveDefense = null;
 	private Double liveMana = null;
 	private Double liveMaxMana = null;
 	private String hotbarExtraStatus = "";
+	private Component hotbarExtraComponent = Component.empty();
 	private Double lastPetXpGain = null;
+	private Double hotbarMiningPercent = null;
 	private long lastActionBarStatsMs = 0L;
 	private long lastHotbarExtraMs = 0L;
+	private long lastHotbarMiningMs = 0L;
 
-	// Klassifizierte BossBar-Statusanzeigen (Pets, Mining-Fortschritt, Server-Status)
+	// Klassifizierte BossBar-Statusanzeigen (inkl. originaler Components für Resource-Pack-Support)
 	private BossBarClassifier.ClassifiedBar activePetBar = null;
+	private Component activePetComponent = Component.empty();
 	private BossBarClassifier.ClassifiedBar activeMiningBar = null;
+	private Component activeMiningComponent = Component.empty();
 	private BossBarClassifier.ClassifiedBar activeServerStatusBar = null;
+	private Component activeServerStatusComponent = Component.empty();
 	private final List<BossBarClassifier.ClassifiedBar> otherStatusBars = new ArrayList<>();
+	private final List<Component> otherStatusComponents = new ArrayList<>();
 
-	// Inventar-Wert (aus realen, varianten-genauen PriceCache-Daten)
+	// Inventar-Wert (aus realen, varianten-genauen PriceCache-Daten — unverändert stabil!)
 	private double inventoryRealValue = 0.0;
 	private int inventoryPricedItemsCount = 0;
 
@@ -83,16 +127,39 @@ public final class LiveGameDataTracker {
 		return INSTANCE;
 	}
 
+	public void onScoreboardPacketUpdated(String packetTag) {
+		this.scoreboardDirty = true;
+		this.lastPacketEvent = packetTag != null ? packetTag : "-";
+	}
+
+	public void onSidebarObjectiveRendered(Objective objective) {
+		if (objective == null) {
+			return;
+		}
+		boolean changedObjective = this.lastRenderedSidebarObjective != objective;
+		this.lastRenderedSidebarObjective = objective;
+		if (changedObjective || scoreboardDirty) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.level != null && mc.player != null) {
+				readScoreboardFromObjective(objective.getScoreboard(), objective, "Hud.displayScoreboardSidebar");
+				scoreboardDirty = false;
+			}
+		}
+	}
+
 	public void onClientTick(Minecraft mc) {
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
 		tickCounter++;
+		if (scoreboardDirty || tickCounter % 5 == 0) {
+			readScoreboard(mc);
+			scoreboardDirty = false;
+		}
 		if (tickCounter % 5 != 0) {
 			return;
 		}
 
-		readScoreboard(mc);
 		readTabList(mc);
 		VeylorServerDetector.getInstance().refresh(
 			scoreboardData.title(),
@@ -102,6 +169,7 @@ public final class LiveGameDataTracker {
 		);
 		readBossBars(mc);
 		computeInventoryValue(mc);
+		SlayerAndQuestTracker.getInstance().expireIfInactive(System.currentTimeMillis());
 
 		if (tickCounter % 200 == 0) {
 			PriceCache.getInstance().saveIfDirty();
@@ -110,8 +178,13 @@ public final class LiveGameDataTracker {
 
 	public void onDisconnect() {
 		tickCounter = 0;
+		scoreboardDirty = false;
+		lastPacketEvent = "-";
+		lastLoggedDiagnosticSignature = "";
+		lastRenderedSidebarObjective = null;
 		scoreboardData = ScoreboardParser.ParsedScoreboard.EMPTY;
 		rawScoreboardLines = List.of();
+		diagnosticSnapshot = ScoreboardDiagnosticSnapshot.EMPTY;
 		tabHeader = "";
 		tabFooter = "";
 		playerPingMs = -1;
@@ -121,14 +194,21 @@ public final class LiveGameDataTracker {
 		liveMana = null;
 		liveMaxMana = null;
 		hotbarExtraStatus = "";
+		hotbarExtraComponent = Component.empty();
 		lastPetXpGain = null;
+		hotbarMiningPercent = null;
 		activePetBar = null;
+		activePetComponent = Component.empty();
 		activeMiningBar = null;
+		activeMiningComponent = Component.empty();
 		activeServerStatusBar = null;
+		activeServerStatusComponent = Component.empty();
 		otherStatusBars.clear();
+		otherStatusComponents.clear();
 		inventoryRealValue = 0.0;
 		inventoryPricedItemsCount = 0;
 		VeylorServerDetector.getInstance().reset();
+		SlayerAndQuestTracker.getInstance().reset();
 		PriceCache.getInstance().saveIfDirty();
 	}
 
@@ -162,11 +242,16 @@ public final class LiveGameDataTracker {
 
 		if (parsed.extraStatusText() != null && !parsed.extraStatusText().isBlank()) {
 			this.hotbarExtraStatus = parsed.extraStatusText();
+			this.hotbarExtraComponent = message.copy();
 			this.lastHotbarExtraMs = now;
 		}
 		if (parsed.petXpGain() != null) {
 			this.lastPetXpGain = parsed.petXpGain();
 			this.lastHotbarExtraMs = now;
+		}
+		if (parsed.miningPercent() != null) {
+			this.hotbarMiningPercent = parsed.miningPercent();
+			this.lastHotbarMiningMs = now;
 		}
 
 		boolean serverActive = VeylorServerDetector.getInstance().areServerFeaturesActive();
@@ -204,7 +289,15 @@ public final class LiveGameDataTracker {
 		}
 	}
 
-	public void onChatOrSystemMessage(Component message) {
+	public void onSystemGameMessage(Component message) {
+		processChatMessage(message, false);
+	}
+
+	public void onPlayerChatMessage(Component message) {
+		processChatMessage(message, true);
+	}
+
+	private void processChatMessage(Component message, boolean isPlayerChat) {
 		if (message == null) {
 			return;
 		}
@@ -214,12 +307,17 @@ public final class LiveGameDataTracker {
 		}
 
 		String lower = GermanNumberParser.normalizeStyledUnicode(clean).toLowerCase(Locale.ROOT);
-		if (lower.contains("skyblock") || lower.contains("insel") || lower.contains("dungeon") || lower.contains("veylor")) {
+		if (!isPlayerChat && (lower.contains("skyblock") || lower.contains("insel") || lower.contains("dungeon") || lower.contains("veylor"))) {
 			VeylorServerDetector.getInstance().updateHint(clean);
 		}
 
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
 		if (!cfg.modEnabled || !VeylorServerDetector.getInstance().areServerFeaturesActive()) {
+			return;
+		}
+
+		// Spieler-Chat-Nachrichten dürfen keine Server-Events (Slayer, Profit, Dungeon) fälschlich auslösen
+		if (isPlayerChat) {
 			return;
 		}
 
@@ -232,12 +330,12 @@ public final class LiveGameDataTracker {
 			}
 			case COIN_INCOME -> {
 				if (cfg.profitTrackerEnabled && event.amount() != null) {
-					ProfitTracker.getInstance().recordIncome(event.amount(), "Chat", event.detail());
+					ProfitTracker.getInstance().recordIncome(event.amount(), event.subject(), event.detail());
 				}
 			}
 			case COIN_EXPENSE -> {
 				if (cfg.profitTrackerEnabled && event.amount() != null) {
-					ProfitTracker.getInstance().recordExpense(event.amount(), "Chat", event.detail());
+					ProfitTracker.getInstance().recordExpense(event.amount(), event.subject(), event.detail());
 				}
 			}
 			case SKILL_LEVEL_UP -> {
@@ -268,7 +366,7 @@ public final class LiveGameDataTracker {
 			}
 			case SLAYER_UPDATE -> {
 				if (cfg.slayerTrackerEnabled) {
-					if (lower.contains("abgeschlossen") || lower.contains("erledigt")) {
+					if (lower.contains("abgeschlossen") || lower.contains("erledigt") || lower.contains("besiegt")) {
 						SlayerAndQuestTracker.getInstance().recordQuestCompleted(event.subject());
 					} else {
 						SlayerAndQuestTracker.getInstance().updateQuest(event.subject(), clean);
@@ -284,14 +382,47 @@ public final class LiveGameDataTracker {
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
-		Scoreboard scoreboard = mc.level.getScoreboard();
+		Scoreboard scoreboard = mc.getConnection() != null
+			? mc.getConnection().scoreboard()
+			: mc.level.getScoreboard();
+
+		String slotSource = "DisplaySlot.SIDEBAR";
 		Objective sidebar = resolveActiveSidebarObjective(scoreboard, mc.player.getScoreboardName());
+		if (sidebar == null && lastRenderedSidebarObjective != null) {
+			if (scoreboard.getObjective(lastRenderedSidebarObjective.getName()) != null) {
+				sidebar = lastRenderedSidebarObjective;
+				slotSource = "Hud.lastRendered";
+			}
+		}
+		if (sidebar == null) {
+			// Fallback über alle DisplaySlots (außer TAB LIST / BELOW_NAME), falls Server TeamColor-Slot nutzt
+			for (DisplaySlot slot : DisplaySlot.values()) {
+				if (slot == DisplaySlot.LIST || slot == DisplaySlot.BELOW_NAME) {
+					continue;
+				}
+				Objective candidate = scoreboard.getDisplayObjective(slot);
+				if (candidate != null) {
+					sidebar = candidate;
+					slotSource = "Fallback:" + slot.getSerializedName();
+					break;
+				}
+			}
+		}
+
 		if (sidebar == null) {
 			scoreboardData = ScoreboardParser.ParsedScoreboard.EMPTY;
 			rawScoreboardLines = List.of();
+			diagnosticSnapshot = new ScoreboardDiagnosticSnapshot(
+				System.currentTimeMillis(), "NONE", "-", "", List.of(),
+				null, null, "", "Kein aktives Sidebar-Objective gefunden", lastPacketEvent
+			);
 			return;
 		}
 
+		readScoreboardFromObjective(scoreboard, sidebar, slotSource);
+	}
+
+	private void readScoreboardFromObjective(Scoreboard scoreboard, Objective sidebar, String slotSource) {
 		Collection<PlayerScoreEntry> entries = scoreboard.listPlayerScores(sidebar);
 		List<PlayerScoreEntry> sorted = entries.stream()
 			.filter(e -> !e.isHidden())
@@ -300,31 +431,109 @@ public final class LiveGameDataTracker {
 			.limit(15)
 			.toList();
 
-		NumberFormat objectiveDefaultFormat = sidebar.numberFormat();
+		NumberFormat objectiveDefaultFormat = sidebar.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT);
 		List<String> lines = new ArrayList<>(sorted.size());
-		for (PlayerScoreEntry entry : sorted) {
+		List<ScoreboardLineDebug> debugLines = new ArrayList<>(sorted.size());
+
+		for (int idx = 0; idx < sorted.size(); idx++) {
+			PlayerScoreEntry entry = sorted.get(idx);
 			PlayerTeam team = scoreboard.getPlayersTeam(entry.owner());
-			String leftText = PlayerTeam.formatNameForTeam(team, entry.ownerName()).getString();
-			String rightText = extractCustomScoreText(entry, objectiveDefaultFormat);
-			if (!rightText.isEmpty()) {
-				lines.add((leftText + " " + rightText).trim());
-			} else {
-				lines.add(leftText);
-			}
+			MutableComponent formattedLeft = PlayerTeam.formatNameForTeam(team, entry.ownerName());
+			String leftText = formattedLeft.getString();
+			NumberFormat effective = entry.numberFormatOverride() != null ? entry.numberFormatOverride() : objectiveDefaultFormat;
+			String rightText = extractCustomScoreText(entry, effective);
+			String combined = !rightText.isEmpty() ? (leftText + " " + rightText).trim() : leftText.trim();
+			lines.add(combined);
+
+			String fmtName = effective == null ? "null" : effective.getClass().getSimpleName();
+			debugLines.add(new ScoreboardLineDebug(
+				idx + 1,
+				entry.owner(),
+				entry.value(),
+				team != null ? team.getName() : "-",
+				leftText,
+				fmtName,
+				rightText,
+				combined
+			));
 		}
 
+		String rawTitle = sidebar.getDisplayName().getString();
 		this.rawScoreboardLines = List.copyOf(lines);
-		this.scoreboardData = ScoreboardParser.parse(sidebar.getDisplayName().getString(), lines);
+		this.scoreboardData = ScoreboardParser.parse(rawTitle, lines);
+
+		this.diagnosticSnapshot = new ScoreboardDiagnosticSnapshot(
+			System.currentTimeMillis(),
+			slotSource,
+			sidebar.getName(),
+			rawTitle,
+			List.copyOf(debugLines),
+			scoreboardData.coins(),
+			scoreboardData.bankCoins(),
+			scoreboardData.location(),
+			scoreboardData.coinMatchReason(),
+			lastPacketEvent
+		);
+
+		logDiagnosticIfChanged(ConfigManager.getInstance().getConfig());
 
 		if (ConfigManager.getInstance().getConfig().slayerTrackerEnabled && VeylorServerDetector.getInstance().areServerFeaturesActive()) {
 			for (String line : lines) {
 				String clean = GermanNumberParser.stripFormatting(line);
 				String lower = GermanNumberParser.normalizeStyledUnicode(clean).toLowerCase(Locale.ROOT);
-				if (lower.contains("slayer") || lower.contains("auftrag:") || lower.contains("kopfgeld")) {
-					SlayerAndQuestTracker.getInstance().updateQuest("Aktiver Auftrag", clean);
+				if ((lower.contains("slayer") || lower.contains("kopfgeld") || lower.contains("jagdauftrag"))
+					&& (lower.contains("/") || lower.contains("aktiv") || lower.contains("töte") || lower.contains("tier") || lower.contains("stufe"))) {
+					SlayerAndQuestTracker.getInstance().updateQuest("Slayer-Auftrag", clean);
 				}
 			}
 		}
+	}
+
+	private void logDiagnosticIfChanged(ModConfig cfg) {
+		if (!cfg.scoreboardDebugEnabled) {
+			return;
+		}
+		String sig = diagnosticSnapshot.objectiveName() + "|" + diagnosticSnapshot.rawTitle()
+			+ "|" + diagnosticSnapshot.parsedCoins() + "|" + rawScoreboardLines;
+		if (sig.equals(lastLoggedDiagnosticSignature)) {
+			return;
+		}
+		lastLoggedDiagnosticSignature = sig;
+
+		VeylorSkyMod.LOGGER.info(buildDiagnosticReport("Live-Update"));
+	}
+
+	/**
+	 * Schreibt die aktuellen Scoreboard-Diagnosedaten sofort ins Log und gibt eine Kurzfassung zurück.
+	 */
+	public String logDiagnosticSnapshotNow(String trigger) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && mc.level != null && mc.player != null) {
+			readScoreboard(mc);
+		}
+		String report = buildDiagnosticReport(trigger == null ? "Manuell" : trigger);
+		VeylorSkyMod.LOGGER.info(report);
+		return report;
+	}
+
+	public String buildDiagnosticReport(String trigger) {
+		ScoreboardDiagnosticSnapshot snap = this.diagnosticSnapshot;
+		StringBuilder sb = new StringBuilder();
+		sb.append("[Scoreboard-Diagnose: ").append(trigger).append("] Slot=").append(snap.sourceSlot())
+			.append(" Obj='").append(snap.objectiveName())
+			.append("' Title='").append(GermanNumberParser.stripFormatting(snap.rawTitle()))
+			.append("' Packet=").append(snap.lastPacketEvent())
+			.append(" -> Coins=").append(snap.parsedCoins())
+			.append(" (").append(snap.coinReason()).append(")");
+		for (ScoreboardLineDebug l : snap.lines()) {
+			sb.append("\n  #").append(l.index())
+				.append(" [owner='").append(GermanNumberParser.stripFormatting(l.owner()))
+				.append("', team=").append(l.teamName())
+				.append(", score=").append(l.scoreValue())
+				.append(", fmt=").append(l.formatType())
+				.append("] => '").append(GermanNumberParser.stripFormatting(l.combinedLine())).append("'");
+		}
+		return sb.toString();
 	}
 
 	private static Objective resolveActiveSidebarObjective(Scoreboard scoreboard, String playerScoreboardName) {
@@ -338,12 +547,7 @@ public final class LiveGameDataTracker {
 		return scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
 	}
 
-	/**
-	 * Liest serverseitige {@code FixedFormat}-Werte auf der rechten Seite einer Scoreboard-Zeile aus,
-	 * ohne künstliche Zeilenindizes ({@code StyledFormat}) als Coin-Beträge fehlzuinterpretieren.
-	 */
-	private static String extractCustomScoreText(PlayerScoreEntry entry, NumberFormat objectiveFormat) {
-		NumberFormat effective = entry.numberFormatOverride() != null ? entry.numberFormatOverride() : objectiveFormat;
+	private static String extractCustomScoreText(PlayerScoreEntry entry, NumberFormat effective) {
 		if (effective instanceof FixedFormat fixed) {
 			return fixed.value().getString();
 		}
@@ -373,45 +577,49 @@ public final class LiveGameDataTracker {
 	private void readBossBars(Minecraft mc) {
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
 		if (!cfg.bossBarTrackingEnabled || mc.gui == null || mc.gui.hud == null) {
-			activePetBar = null;
-			activeMiningBar = null;
-			activeServerStatusBar = null;
-			otherStatusBars.clear();
+			clearBossBars();
 			DungeonTracker.getInstance().clearBoss();
 			return;
 		}
 		if (!VeylorServerDetector.getInstance().areServerFeaturesActive()) {
-			activePetBar = null;
-			activeMiningBar = null;
-			activeServerStatusBar = null;
-			otherStatusBars.clear();
+			clearBossBars();
 			return;
 		}
 
 		BossHealthOverlayAccessor bossAccessor = (BossHealthOverlayAccessor) mc.gui.hud.getBossOverlay();
 		Map<UUID, LerpingBossEvent> events = bossAccessor.veylorsky$getEvents();
 
-		activePetBar = null;
-		activeMiningBar = null;
-		activeServerStatusBar = null;
-		otherStatusBars.clear();
+		clearBossBars();
 		BossBarClassifier.ClassifiedBar activeTrueBoss = null;
 
 		if (events != null && !events.isEmpty()) {
 			boolean dungeonActive = DungeonTracker.getInstance().isRunActive();
 			for (LerpingBossEvent event : events.values()) {
-				String rawTitle = event.getName() != null ? event.getName().getString() : "";
+				Component nameComp = event.getName() != null ? event.getName() : Component.empty();
+				String rawTitle = nameComp.getString();
 				BossBarClassifier.ClassifiedBar classified = BossBarClassifier.classify(rawTitle, event.getProgress(), dungeonActive);
 				switch (classified.kind()) {
-					case PET -> activePetBar = classified;
-					case MINING_PROGRESS -> activeMiningBar = classified;
-					case SERVER_STATUS -> activeServerStatusBar = classified;
+					case PET -> {
+						activePetBar = classified;
+						activePetComponent = nameComp;
+					}
+					case MINING_PROGRESS -> {
+						activeMiningBar = classified;
+						activeMiningComponent = nameComp;
+					}
+					case SERVER_STATUS -> {
+						activeServerStatusBar = classified;
+						activeServerStatusComponent = nameComp;
+					}
 					case BOSS -> {
 						if (activeTrueBoss == null) {
 							activeTrueBoss = classified;
 						}
 					}
-					case UNKNOWN -> otherStatusBars.add(classified);
+					case UNKNOWN -> {
+						otherStatusBars.add(classified);
+						otherStatusComponents.add(nameComp);
+					}
 				}
 			}
 		}
@@ -421,6 +629,17 @@ public final class LiveGameDataTracker {
 		} else {
 			DungeonTracker.getInstance().clearBoss();
 		}
+	}
+
+	private void clearBossBars() {
+		activePetBar = null;
+		activePetComponent = Component.empty();
+		activeMiningBar = null;
+		activeMiningComponent = Component.empty();
+		activeServerStatusBar = null;
+		activeServerStatusComponent = Component.empty();
+		otherStatusBars.clear();
+		otherStatusComponents.clear();
 	}
 
 	private void computeInventoryValue(Minecraft mc) {
@@ -464,6 +683,10 @@ public final class LiveGameDataTracker {
 		return rawScoreboardLines;
 	}
 
+	public ScoreboardDiagnosticSnapshot getDiagnosticSnapshot() {
+		return diagnosticSnapshot;
+	}
+
 	public int getPlayerPingMs() {
 		return playerPingMs;
 	}
@@ -504,24 +727,63 @@ public final class LiveGameDataTracker {
 		return (System.currentTimeMillis() - lastHotbarExtraMs) < 6_000L ? hotbarExtraStatus : "";
 	}
 
+	public Component getHotbarExtraComponent() {
+		return (System.currentTimeMillis() - lastHotbarExtraMs) < 6_000L ? hotbarExtraComponent : Component.empty();
+	}
+
 	public Double getLastPetXpGain() {
 		return (System.currentTimeMillis() - lastHotbarExtraMs) < 10_000L ? lastPetXpGain : null;
+	}
+
+	/**
+	 * Liefert den aktuellen Mining-Fortschritt (0.0 bis 100.0) aus BossBar oder Hotbar,
+	 * oder {@code null}, wenn aktuell keine realen Mining-Daten vorliegen.
+	 */
+	public Double getRealMiningPercent() {
+		if (activeMiningBar != null) {
+			// Wenn im Titel der BossBar eine explizite Prozentzahl steht, nutze diese, sonst BossBar-Progress
+			var ab = ActionBarParser.parse(activeMiningBar.label());
+			if (ab.miningPercent() != null) {
+				return ab.miningPercent();
+			}
+			return activeMiningBar.progress() * 100.0;
+		}
+		if (hotbarMiningPercent != null && (System.currentTimeMillis() - lastHotbarMiningMs) < 10_000L) {
+			return hotbarMiningPercent;
+		}
+		return null;
 	}
 
 	public BossBarClassifier.ClassifiedBar getActivePetBar() {
 		return activePetBar;
 	}
 
+	public Component getActivePetComponent() {
+		return activePetComponent;
+	}
+
 	public BossBarClassifier.ClassifiedBar getActiveMiningBar() {
 		return activeMiningBar;
+	}
+
+	public Component getActiveMiningComponent() {
+		return activeMiningComponent;
 	}
 
 	public BossBarClassifier.ClassifiedBar getActiveServerStatusBar() {
 		return activeServerStatusBar;
 	}
 
+	public Component getActiveServerStatusComponent() {
+		return activeServerStatusComponent;
+	}
+
 	public List<BossBarClassifier.ClassifiedBar> getOtherStatusBars() {
 		return List.copyOf(otherStatusBars);
+	}
+
+	public List<Component> getOtherStatusComponents() {
+		return List.copyOf(otherStatusComponents);
 	}
 
 	public double getInventoryRealValue() {

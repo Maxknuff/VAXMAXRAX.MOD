@@ -10,7 +10,8 @@
 		"HudMixin",
 		"ClientPacketListenerMixin",
 		"FontAccessor",
-		"MouseHandlerMixin"
+		"MouseHandlerMixin",
+		"MinecraftMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

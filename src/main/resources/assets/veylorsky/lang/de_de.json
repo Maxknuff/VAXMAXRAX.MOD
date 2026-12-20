@@ -8,6 +8,7 @@
   "key.veylorsky.mouse_lock": "Maus sperren / freigeben",
   "key.veylorsky.start_session": "Session starten",
   "key.veylorsky.stop_session": "Session beenden",
-  "key.veylorsky.miner_toggle": "Miner-Makro starten / pausieren",
-  "key.veylorsky.miner_emergency_stop": "Miner-Makro Not-Aus"
+  "key.veylorsky.miner_toggle": "Miner-Makro starten / stoppen",
+  "key.veylorsky.miner_emergency_stop": "Miner-Makro Not-Aus",
+  "key.veylorsky.miner_cursor": "Miner-Maus freigeben / einfangen"
 }

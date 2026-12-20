@@ -43,7 +43,7 @@ Die Mod ist strikt modular und nach Fabric Split-Environment-Source-Sets aufgeba
 - `MinesAutoDepositManager` + `MinesDepositRules`: Erkennt eindeutig verifizierte serverseitige Trash-/Mülleimer-Menüs und verschiebt dort gedrosselt per `QUICK_MOVE` ausschließlich ungeschützte Stacks von `Cobblestone`, `Deepslate` und `Tuff` (unter Beachtung von UI-Steuerbuttons und Kapazität).
 - `HomePetAutoEquipManager` + `ClientPacketListenerMixin`: Wartet nach `/home` auf abgeschlossenen Teleport + Ankunft und rüstet optional einmalig `/pet equip Enderdrache` aus.
 - `MouseLockManager` + `MouseHandlerMixin`: Optionale Kamera-/Maus-Sperre im Spiel mit automatischer Menü-Freigabe und `ESC`-Entsperrung.
-- `MinerRoutePlan`, `MinerFieldOrientation`, `MinerSpiralRoute`, `MinerMacroState` + `MinerMacroController` + `MinerMacroHudWidget`: Fest definiertes Links-Spiral-Makro (`1537,5 / Fuß Y=85 / 1,5`, Abbau `Y=84`, `X: 1536..1580, Z: 0..44`, `MOVING_TO_START`, feste 3×3-Mittelpunkte im 3-Block-Abstand, `ALIGNING_DIRECTION` für 90°-Linksdrehungen, `Y-3`-Ebenenwechsel, Fortschritt in `miner_progress.json`).
+- `Pit`, `Aim`, `MiningInput`, `ResetRoute`, `MinerStatus` + `MinerMacroController` + `MinerMacroHudWidget` + `MinecraftMixin`: Integrierte **GrubenMiner-1.3.1-Engine** (automatische Bedrock-Gruben-Erkennung `3×3..96×96`, echte `3×3`-Fadenkreuz-Prüfung, weiche Blickkurve, Hintergrundbetrieb/Alt+Tab, freie Maus und automatische Rückkehr nach Veylor-Minen-Resets).
 - `InventoryOverlayManager`: Live-Suchleiste mit Slot-Highlighting, Container-Wertanzeige und Schnellbefehl-Pills auf `AbstractContainerScreen`.
 - `ChatEnhancer`: Zeitstempel, Duplikat-Komprimierung, Leerzeilen- und Werbefilter sowie getrennte Auswertung von Server-Systemnachrichten vs. Spieler-Chat.
 

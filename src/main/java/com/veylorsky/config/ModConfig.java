@@ -53,27 +53,9 @@ public final class ModConfig {
 	public boolean autoEquipEnderdragonOnHome = true;
 	public String homeAutoEquipPetName = "Enderdrache";
 
-	// Automatisches Miner-Makro — Feste Startposition (Spieler-Fußhöhe & Abbauhöhe strikt getrennt)
+	// Integrierter GrubenMiner 1.3.1 (automatische Bedrock-Gruben-Erkennung, 3×3-Abbau & Reset-Rückkehr)
 	public boolean minerMacroEnabled = true;
-	public double minerStartX = 1537.5;
-	public double minerStartY = 85.0; // Spieler-Fußhöhe (Ebene 1)
-	public double minerStartZ = 1.5;
-	public int minerMiningY = 84;     // Erste abzubauende Blockhöhe (Ebene 1)
-	public String minerOrientation = "SOUTH";
-
-	// Fest definiertes Miner-Feld (Standard: Veylor X=1536..1580, Z=0..44, inklusive Grenzen)
-	public int minerFieldWidth = 45;
-	public int minerFieldLength = 45;
-	public int minerCellSize = 3;
-	public int minerLayerDropBlocks = 3;
-	public int minerOriginX = 1536;
-	public int minerOriginZ = 0;
-	public int minerStepDelayTicks = 2;
-	public int minerMineTimeoutTicks = 120;
-	public boolean minerAutoDescend = true;
-	public int minerMaxLayers = 10; // 0 = unbegrenzt
-	public boolean minerAutoPauseOnProblem = true;
-	public double minerSafeBoundsMargin = 2.0;
+	public int minerManualDepth = 0; // 0 = automatische Bedrock-Bodenerkennung, 1..128 = manuelle Tiefe ab Fußhöhe
 
 	// Skills, Insel, Pets & Slayer/Quests
 	public boolean skillTrackerEnabled = true;
@@ -150,34 +132,6 @@ public final class ModConfig {
 		if (homeAutoEquipPetName == null || homeAutoEquipPetName.isBlank()) {
 			homeAutoEquipPetName = "Enderdrache";
 		}
-		minerCellSize = Math.max(1, Math.min(9, minerCellSize));
-		if (minerCellSize % 2 == 0) {
-			minerCellSize = Math.max(1, minerCellSize - 1);
-		}
-		minerFieldWidth = Math.max(minerCellSize, Math.min(99, minerFieldWidth));
-		minerFieldLength = Math.max(minerCellSize, Math.min(99, minerFieldLength));
-		if (minerFieldWidth % minerCellSize != 0) {
-			minerFieldWidth = Math.max(minerCellSize, (minerFieldWidth / minerCellSize) * minerCellSize);
-		}
-		if (minerFieldLength % minerCellSize != 0) {
-			minerFieldLength = Math.max(minerCellSize, (minerFieldLength / minerCellSize) * minerCellSize);
-		}
-		if (minerOrientation == null || minerOrientation.isBlank()) {
-			minerOrientation = "SOUTH";
-		}
-		if (!Double.isFinite(minerStartX)) {
-			minerStartX = 1537.5;
-		}
-		if (!Double.isFinite(minerStartY)) {
-			minerStartY = 85.0;
-		}
-		if (!Double.isFinite(minerStartZ)) {
-			minerStartZ = 1.5;
-		}
-		minerLayerDropBlocks = Math.max(1, Math.min(9, minerLayerDropBlocks));
-		minerStepDelayTicks = Math.max(0, Math.min(20, minerStepDelayTicks));
-		minerMineTimeoutTicks = Math.max(40, Math.min(600, minerMineTimeoutTicks));
-		minerMaxLayers = Math.max(0, Math.min(128, minerMaxLayers));
-		minerSafeBoundsMargin = Math.max(0.5, Math.min(8.0, minerSafeBoundsMargin));
+		minerManualDepth = Math.max(0, Math.min(128, minerManualDepth));
 	}
 }

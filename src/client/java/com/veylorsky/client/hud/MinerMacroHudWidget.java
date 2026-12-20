@@ -4,15 +4,13 @@ import com.veylorsky.client.miner.MinerMacroController;
 import com.veylorsky.client.ui.UiRenderer;
 import com.veylorsky.client.ui.UiTheme;
 import com.veylorsky.config.ConfigManager;
-import com.veylorsky.miner.MinerMacroState.MacroStatus;
+import com.veylorsky.miner.MinerStatus;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-import java.util.Locale;
-
 /**
- * Kompaktes HUD-Widget für den Live-Status des Miner-Makros
- * (Position X/Y/Z, Ebene, Runde, Bewegung, Bereiche, Prozent, nächste Aktion).
+ * Kompaktes HUD-Widget für den Live-Status des integrierten GrubenMiner 1.3.1
+ * (Grubengröße, Bahn/Wende, Untergrenze, abgebaute Ziele, Reset-Status & Mausbindung).
  */
 public final class MinerMacroHudWidget implements HudWidget {
 	@Override
@@ -27,12 +25,12 @@ public final class MinerMacroHudWidget implements HudWidget {
 
 	@Override
 	public int getBaseWidth() {
-		return 192;
+		return 184;
 	}
 
 	@Override
 	public int getBaseHeight() {
-		return 78;
+		return 66;
 	}
 
 	@Override
@@ -40,48 +38,41 @@ public final class MinerMacroHudWidget implements HudWidget {
 		if (!ConfigManager.getInstance().getConfig().minerMacroEnabled) {
 			return false;
 		}
-		MacroStatus status = MinerMacroController.getInstance().getStatus();
-		return status == MacroStatus.ACTIVE || status == MacroStatus.PAUSED;
+		return MinerMacroController.getInstance().isRunning();
 	}
 
 	@Override
 	public void render(GuiGraphicsExtractor g, Font font, boolean previewMode) {
 		MinerMacroController ctrl = MinerMacroController.getInstance();
-		MacroStatus status = ctrl.getStatus();
+		MinerStatus st = ctrl.getStatus();
+
+		int stripe = switch (st) {
+			case ACTIVE -> UiTheme.SUCCESS;
+			case PAUSED, WAITING_RESET, RETURNING -> UiTheme.WARNING;
+			case STOPPED -> UiTheme.DANGER;
+			default -> UiTheme.primaryAccent();
+		};
 
 		UiRenderer.drawGlassCard(g, 0, 0, getBaseWidth(), getBaseHeight(), 6, UiTheme.hudBackgroundColor(), UiTheme.BORDER_SUBTLE);
-		int stripe = status == MacroStatus.ACTIVE ? UiTheme.SUCCESS : (status == MacroStatus.PAUSED ? UiTheme.WARNING : UiTheme.primaryAccent());
 		g.fill(0, 5, 2, getBaseHeight() - 5, stripe);
 
-		g.text(font, "Miner Macro", 8, 6, UiTheme.primaryAccent(), false);
-		String stateTxt = previewMode && status == MacroStatus.IDLE ? "Vorschau" : status.displayName;
-		g.text(font, stateTxt, getBaseWidth() - 8 - font.width(stateTxt), 6, stripe, false);
+		g.text(font, "GrubenMiner", 8, 6, UiTheme.primaryAccent(), false);
+		String badge = previewMode && !ctrl.isRunning() ? "Vorschau" : st.displayName;
+		g.text(font, badge, getBaseWidth() - 8 - font.width(badge), 6, stripe, false);
 
-		int done = ctrl.getCompletedCellsCount();
-		int total = ctrl.getTotalCellsPerLayer();
-		double pct = ctrl.getProgressPercent();
-		String line1 = "Ebene " + ctrl.getCurrentLayer() + " • " + done + " / " + total;
-		String pctStr = String.format(Locale.GERMANY, "%.1f %%", pct);
-		g.text(font, line1, 8, 19, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, pctStr, getBaseWidth() - 8 - font.width(pctStr), 19, UiTheme.GOLD, false);
+		String line1 = previewMode && !ctrl.isRunning()
+			? "45 × 45 • Auto-Bedrock"
+			: (ctrl.getPitDimensionsLabel() + " • " + ctrl.getLaneProgressLabel());
+		g.text(font, font.plainSubstrByWidth(line1, getBaseWidth() - 16), 8, 20, UiTheme.TEXT_PRIMARY, false);
 
-		UiRenderer.drawProgressBar(g, 8, 31, getBaseWidth() - 16, 5,
-			(float) (pct / 100.0), 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
+		String line2 = previewMode && !ctrl.isRunning()
+			? "Untergrenze: Auto (Bedrock)"
+			: ("Unten: " + ctrl.getBottomYLabel() + " • Ziele: " + ctrl.getTargetsMined());
+		g.text(font, font.plainSubstrByWidth(line2, getBaseWidth() - 16), 8, 34, UiTheme.GOLD, false);
 
-		String moveLine = previewMode && status == MacroStatus.IDLE
-			? "Links-Spirale • Runde 1 / " + ctrl.getTotalRings()
-			: ("Runde " + ctrl.getCurrentRingNumber() + "/" + ctrl.getTotalRings()
-				+ " • " + ctrl.getCurrentMovementLabel() + " (" + ctrl.getCurrentHeadingLabel() + ")");
-		g.text(font, font.plainSubstrByWidth(moveLine, getBaseWidth() - 16), 8, 40, UiTheme.TEXT_SECONDARY, false);
-
-		String nextLine = previewMode && status == MacroStatus.IDLE
-			? "Start: " + ctrl.getStartPointLabel()
-			: ("Aktuell: " + ctrl.getCurrentCenterLabel() + " → " + ctrl.getNextCenterLabel());
-		g.text(font, font.plainSubstrByWidth(nextLine, getBaseWidth() - 16), 8, 52, UiTheme.TEXT_SECONDARY, false);
-
-		String coordLine = previewMode && status == MacroStatus.IDLE
-			? ctrl.getFieldBoundsLabel()
-			: ("Abbau Y=" + ctrl.getCurrentLayerY() + " | Fuß Y=" + (int) Math.rint(ctrl.getCurrentFootY()) + " • " + ctrl.getCurrentHeadingLabel());
-		g.text(font, font.plainSubstrByWidth(coordLine, getBaseWidth() - 16), 8, 64, UiTheme.TEXT_MUTED, false);
+		String line3 = previewMode && !ctrl.isRunning()
+			? "Reset-Rückkehr & 3×3-Fadenkreuz"
+			: (ctrl.getCurrentActionLabel() + (ctrl.isCursorDetached() ? " • Maus frei" : ""));
+		g.text(font, font.plainSubstrByWidth(line3, getBaseWidth() - 16), 8, 48, UiTheme.TEXT_SECONDARY, false);
 	}
 }

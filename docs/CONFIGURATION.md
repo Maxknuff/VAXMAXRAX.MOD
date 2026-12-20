@@ -28,10 +28,10 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 - **Maus-Sperre (`mouseLockFeatureEnabled`)**: Standardmäßig `true`. Aktiviert die belegbare Maus-Sperre (Release durch `ESC`, Menü-Öffnung oder erneuten Hotkey).
 - **Mines-Trash Automatik (`minesAutoTrashEnabled`)**: Standardmäßig `true`. Verschiebt in erkannten serverseitigen Trash-/Mülleimer-Menüs automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff`.
 
-### Automatisches Miner-Makro (`Miner Macro`)
-- **Feste Startposition (`minerStartX`, `minerStartY`, `minerStartZ`, `minerMiningY`, `minerOrientation`)**: Standard **`1537,5 / Fuß-Y=85 / 1,5`**, Abbauhöhe **`Y=84`**, Richtung **`SOUTH (+Z)`**. Wird niemals automatisch durch die Spielerposition überschrieben.
-- **Feldgröße (`minerFieldWidth` / `minerFieldLength` / `minerCellSize`)**: Fest `45 × 45` (`X: 1536..1580`, `Z: 0..44`, inklusive) in `3×3`-Bereichen (`225` feste Mittelpunkt-Wegpunkte pro Ebene im 3-Block-Abstand).
-- **Ebenenwechsel & Sicherheit (`minerLayerDropBlocks`, `minerAutoDescend`, `minerMaxLayers`, `minerAutoPauseOnProblem`)**: Standard **`3`** (`84→81→78→75→72`, Fuß `85→82→79→76→73`, X/Z unverändert), sichere Boden-/Höhenprüfung, Max. 10 Ebenen (`0 = ∞`), Stillstand-Timeout (`120` Ticks) und Not-Aus-Hotkey.
+### Integrierter GrubenMiner 1.3.1 (`Miner Macro`)
+- **GrubenMiner aktiviert (`minerMacroEnabled`)**: Standardmäßig `true`.
+- **Manuelle Abbautiefe (`minerManualDepth`)**: Standard `0` (automatische Erkennung eines geschlossenen, flachen Bedrock-Bodens). Werte `1..128` begrenzen ab Start-Fußhöhe, stoppen aber weiterhin vor jedem geschlossenen Bedrock-Boden.
+- **Steuerung & Befehle**: `/vs miner start [Tiefe]`, `/vs miner stop`, `/vs miner status`, `/vs miner cursor` sowie die 3 unbelegten Keybinds `miner_toggle`, `miner_emergency_stop` und `miner_cursor` unter *Controls / Tasten*.
 
 ## Economy & Profit — Verifikationsablauf auf Veylor
 

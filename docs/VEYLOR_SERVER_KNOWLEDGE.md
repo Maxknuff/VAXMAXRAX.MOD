@@ -174,34 +174,25 @@ Legende:
 
 ---
 
-## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau, fester Startpunkt, Links-Spirale)
+## 11. Spezieller Miner-Bereich & Integriertes Miner-System (GrubenMiner 1.3.1)
 
-- **[Bestätigt]** Exakte Feldgrenzen (jeweils inklusive):
-  - **X-Bereich:** `1536` bis `1580` (`45` Blöcke)
-  - **Z-Bereich:** `0` bis `44` (`45` Blöcke)
-  - **Erste Ecke:** `(1536, 0)` | **Gegenüberliegende Ecke:** `(1580, 44)`
-  - **Gesamtfläche pro Ebene:** `45 × 45 = 2.025` Blöcke
-- **[Bestätigt]** Exakte **3×3-Aufteilung** (`15 × 15 = 225` Teilbereiche pro Ebene, lückenlos und überschneidungsfrei):
-  - **X-Spuren:** `1536–1538`, `1539–1541`, `1542–1544`, …, `1578–1580` (Mittelpunkte: `1537, 1540, …, 1579`, **3 Blöcke Abstand**)
-  - **Z-Spuren:** `0–2`, `3–5`, `6–8`, …, `42–44` (Mittelpunkte: `1, 4, …, 43`, **3 Blöcke Abstand**)
-- **[Bestätigt]** **Fester Startpunkt & getrennte Höhen** (Spielerposition beim Start überschreibt den Feldursprung niemals!):
-  - **Erste 3×3-Fläche:** `X: 1536–1538`, `Z: 0–2`, Zielmittelpunkt **`(1537, 1)`**
-  - **Spieler-Startposition:** **`X = 1537,5`**, **Fußhöhe `Y = 85`**, **`Z = 1,5`**
-  - **Erste Abbauhöhe (Blockhöhe):** **`Y = 84`** (technisch strikt getrennt von der Spieler-Fußhöhe!)
-  - **Startblickrichtung:** **Süden (`+Z`)**
-- **[Bestätigt]** Gewünschte Bewegungsroute: **deterministische Links-Spirale** über feste Mittelpunkt-Wegpunkte im **3-Block-Abstand**:
-  - Erst `MOVING_TO_START` zum festen Startpunkt `(1537,5 / 85 / 1,5)` und Ausrichtung nach Süden (`+Z`).
-  - Erste Linie: `(1537, 1) → (1537, 4) → (1537, 7) → … → (1537, 43)`.
-  - Am Bahnende exakt **90° nach links drehen**: `Süden (+Z)` → `Osten (+X)` → `Norden (-Z)` → `Westen (-X)` → `Süden (+Z)`.
-  - Zweite Linie: `(1540, 43) → (1543, 43) → … → (1579, 43)`.
-  - Nach jeder äußeren Runde eine vollständige 3-Block-Spur nach innen (Ringe `0` bis `7`, Ende im Zentrum `(1558, 22)`).
-  - Keine diagonalen Sprünge, keine ausgelassenen Bereiche, keine Duplikate, keine zufälligen Block-Anfahrten innerhalb einer 3×3-Fläche.
-- **[Bestätigt]** **Ebenenwechsel nach Abschluss aller 225 Bereiche (exakt 3 Blöcke tiefer, X/Z unverändert):**
-  - Ebene 1: Abbauhöhe `Y = 84` | Spieler-Fußhöhe `Y = 85`
-  - Ebene 2: Abbauhöhe `Y = 81` | Spieler-Fußhöhe `Y = 82`
-  - Ebene 3: Abbauhöhe `Y = 78` | Spieler-Fußhöhe `Y = 79`
-  - Ebene 4: Abbauhöhe `Y = 75` | Spieler-Fußhöhe `Y = 76`
-  - Ebene 5: Abbauhöhe `Y = 72` | Spieler-Fußhöhe `Y = 73`
-- **[Bestätigt]** Die Nutzung eines reguläre Eingaben nutzenden Mining-Makros ist laut Nutzer mit der Serverleitung abgesprochen und erlaubt; es dürfen ausschließlich normale Minecraft-Eingaben (keine manipulierten Pakete, keine Anti-Cheat-Umgehung) verwendet werden.
-- **[Vermutung / Offen]** Ob Veylors serverseitiges **3×3-Mining** exakt symmetrisch um den anvisierten Mittelpunkt (`1537, 1540, …` / `1, 4, …`) arbeitet oder eine richtungsabhängige Verschiebung nutzt, konnte ohne Live-Sitzung auf `veylor.net` noch nicht live verifiziert werden. Das Makro steht fest auf dem jeweiligen Mittelpunkt, prüft jeden der 9 Blöcke auf `currentMiningY` real und baut eventuelle Restblöcke derselben 3×3-Zelle vom Mittelpunkt aus nach.
-- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und unterster Boden des Miner-Bereichs: Vor jedem Ebenenwechsel um `Y - 3` prüft die Mod clientseitig auf freie Kopf-/Fußräume und festen, nicht-flüssigen Untergrund unter der Ziel-Fußhöhe und pausiert sofort bei Luft/Void/Lava, Höhenabweichung oder blockierter Zielposition.
+- **[Bestätigt]** **Auswahl & Vergleich der beiden Referenz-Quellcodes (`zips/` lokal, nicht im Git/Release):**
+  - **`MineHilfe 2.0.0` (`de.minehilfe`, MC 26.3, Fabric API `0.161.0+`, Java 25):** Enthält **keine** Abbau-/Bewegungslogik, sondern Inventar-/Chat-Helfer für Veylor-Minen:
+    - `/trash` — 6-reihiges Menü **„Mülleimer“** (`minecraft:cobbled_deepslate` und `minecraft:tuff` ab konfigurierbarer Slot-Schwelle).
+    - `/sellall` — Wartet auf die exakte Systemmeldung `ᴍᴀʀᴋᴛ ❘ Bestätige innerhalb von 30s: [Jetzt verkaufen (/sellall confirm)]` und sendet einmal `/sellall confirm`.
+    - `/mine geode` — 6-reihiges Menü **„Geoden-Schatzkammer“**, eindeutiger Button **„Inventar-Geoden einlagern“**.
+  - **`GrubenMiner 1.3.1` / Crewminer (`de.grubenminer`, MC 26.3, Fabric API `0.161.0+`, Java 25):** Vollständige, funktionierende **3×3-Gruben-Mining-Engine** speziell für Veylors rechteckige Bedrock-Minen. **Diese Implementierung ersetzt seit `v1.1.0` das alte eigene Miner-Makro vollständig.**
+  - **Lizenzhinweis:** Keines der beiden ZIP-Archive enthielt eine separate `LICENSE`-Datei oder Copyright-Header; der Ordner `zips/` ist über `.gitignore` ausgeschlossen und wird nicht veröffentlicht.
+- **[Bestätigt]** **Bekannte Veylor-Mine-Daten aus den Referenz-Mods:**
+  - Aufgezeichnete **Diamantmine**: 30 abbaubare Schichten von **`Y = 64` bis `Y = 93`**, geschlossener **Bedrock-Boden auf `Y = 63`**.
+  - Eingangslippe auf der Bedrock-Wand: bis zu 4 **`minecraft:deepslate_bricks`** (`DEEPSLATE_BRICKS`) über intaktem Bedrock.
+  - Exakte Reset-Systemmeldung: **`ᴍɪɴᴇ ❘ Du wurdest zum Eingang gebracht, damit die Mine sicher aufgefüllt werden kann.`**
+  - Früher gemeldete Feldmaße des 45×45-Miner-Felds: `X: 1536–1580`, `Z: 0–44` (wird von GrubenMiner **automatisch** über die geschlossenen Bedrock-Wände erkannt, `3×3` bis `96×96`).
+- **[Bestätigt]** **Funktionsweise der integrierten GrubenMiner-Engine (`com.veylorsky.miner.*` & `com.veylorsky.client.miner.MinerMacroController`):**
+  - `Pit.java`: Automatische Bedrock-Wand-/-Bodenerkennung (oder manuelle Tiefe `1..128`, geklemmt an durchgehenden Bedrock-Boden), 3×3-Querschnitts-Bewertung senkrecht zur Trefferfläche (`footprint()`), Sichtlinien-Prüfung (`clearRay()`), 3-Block breite Schlangenlinien-Bahnen mit sauberen Wenden an der Wand, kombiniertes Laufen+Abbauen auf geraden Bahnen (`canAdvance()`), BFS-Bodenwegesuche (`route()`) und sicherer vertikaler Schacht-Abstieg in bis zu 3 Schritten.
+  - `Aim.java`: Weiche Smoothstep-Blickkurve mit kurzem Bogen über mehrere Ticks (`yRotO`/`xRotO`-Interpolation in `END_CLIENT_TICK`).
+  - `MiningInput.java` + `MinecraftMixin` + `MouseHandlerMixin`: Reiner Client-Zustand ohne OS-Inputs; ermöglicht Hintergrundbetrieb (`Alt+Tab` ohne dauerhafte Änderung an `pauseOnLostFocus`) und optional freigegebenen Mauszeiger (`miner_cursor` / `/vs miner cursor`).
+  - `ResetRoute.java`: Erkennt die exakte Reset-Systemmeldung (nur System-Chat, niemals Spieler-Chat!), bestätigt die neu gefüllte Erzfläche zweimal, läuft per BFS sicher vom Eingang zurück (inkl. Stufen/Slabs, ohne Abbau unterwegs) und startet die Bahnen neu.
+  - **Sicherheit:** Spitzhacken-Pflicht in der Haupthand, Stopp bei Haltbarkeit `<= 10`, trockenem Boden/`onGround`/nicht-fliegend/nicht-Wasser/Lava, Chunk-Loaded-Prüfung, Pause bei Menüs, Stopp bei Tod/Disconnect/Blockade/Kamerawechsel.
+  - **Anpassungen für Fabric 26.3 / VeylorSky:** Integration in bestehende `MouseHandlerMixin` (keine doppelte Mixin-Klasse!), neues `MinecraftMixin` registriert in `veylorsky.client.mixins.json`, `START_CLIENT_TICK` + `END_CLIENT_TICK` getrennt in `VeylorSkyClient`, alle 3 Keybinds (`miner_toggle`, `miner_emergency_stop`, `miner_cursor`) starten standardmäßig **unbelegt**, Steuerung über `/vs miner start [tiefe] | stop | status | cursor` und Kategorie **Miner Macro** im GUI.
+- **[Beobachtet / Teilweise verifiziert]** Alle 15 Simulations-Szenarien aus `PitTest` wurden nach JUnit 5 portiert (`GrubenMinerPitTest`) und automatisiert bestanden; ein Live-Test auf `veylor.net` steht in dieser Entwicklungsumgebung noch aus.

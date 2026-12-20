@@ -1,1257 +1,696 @@
 package com.veylorsky.client.miner;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.veylorsky.VeylorSkyMod;
-import com.veylorsky.client.core.VeylorServerDetector;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.ModConfig;
-import com.veylorsky.miner.MinerFieldOrientation;
-import com.veylorsky.miner.MinerMacroState;
-import com.veylorsky.miner.MinerMacroState.MacroPhase;
-import com.veylorsky.miner.MinerMacroState.MacroStatus;
-import com.veylorsky.miner.MinerMacroState.ProgressData;
-import com.veylorsky.miner.MinerMacroState.ProgressStore;
-import com.veylorsky.miner.MinerRoutePlan;
-import com.veylorsky.miner.MinerRoutePlan.ApproachInfo;
-import com.veylorsky.miner.MinerRoutePlan.StartPoint;
-import com.veylorsky.miner.MinerSpiralRoute;
-import com.veylorsky.miner.MinerSpiralRoute.FieldBounds;
-import com.veylorsky.miner.MinerSpiralRoute.MinerCell;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.minecraft.client.KeyMapping;
+import com.veylorsky.miner.Aim;
+import com.veylorsky.miner.MinerStatus;
+import com.veylorsky.miner.MiningInput;
+import com.veylorsky.miner.Pit;
+import com.veylorsky.miner.Pit.Action;
+import com.veylorsky.miner.Pit.Face;
+import com.veylorsky.miner.Pit.Mode;
+import com.veylorsky.miner.Pit.Tile;
+import com.veylorsky.miner.ResetRoute;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
-import java.util.List;
-import java.util.Locale;
+import java.util.Set;
 
 /**
- * Präzises, vereinfachtes Miner-Makro mit fester Startposition und festen Mittelpunkt-Wegpunkten:
- * <ol>
- *   <li>Lädt immer die fest konfigurierten Koordinaten (Standard: X=1537.5, Fuß-Y=85, Z=1.5, Abbau-Y=84, Süd +Z,
- *       Feld X=1536..1580, Z=0..44, 45×45, 3×3-Flächen, Ebenenabsenkung=3).</li>
- *   <li>Die aktuelle Spielerposition verändert NIEMALS den Feldursprung, die Startkoordinate oder die Route.</li>
- *   <li>Phase {@code MOVING_TO_START}: Steuert zuerst den festen Startpunkt an, prüft Fußhöhe und richtet Blickrichtung aus.</li>
- *   <li>Phase {@code MOVING_TO_CELL} / {@code ALIGNING_DIRECTION}: Läuft strikt entlang gerader Linien und 90°-Linkskurven
- *       zu den festen 3×3-Mittelpunkten im 3-Block-Abstand (kein Hinterherlaufen hinter einzelnen Blöcken).</li>
- *   <li>Phase {@code MINING_CELL}: Steht fest auf dem Mittelpunkt und baut die zugehörige 3×3-Fläche auf {@code currentLayerY} ab.</li>
- *   <li>Phase {@code DESCENDING_LAYER} / {@code VERIFYING_LAYER}: Nach allen 225 Bereichen exakt 3 Blöcke tiefer
- *       ({@code 84→81→78→75→72}, Fuß {@code 85→82→79→76→73}), X/Z bleiben unverändert, dann zurück zu {@code MOVING_TO_START}.</li>
- * </ol>
+ * Integrierte GrubenMiner-1.3.1-Clientsteuerung für Veylor Skyblock (Minecraft 26.3 / Fabric).
+ *
+ * Ersetzt das frühere eigene Miner-Makro vollständig durch die funktionierende
+ * Bedrock-Gruben-Erkennung, 3×3-Fadenkreuz-Prüfung, weiche Blickkurve ({@link Aim}),
+ * serielle 3-Block-Bahnenplanung mit Wenden, Hintergrundbetrieb ({@link MiningInput})
+ * sowie automatische Rückkehr nach einem Minen-Reset ({@link ResetRoute}).
+ *
+ * Nutzt ausschließlich reguläre Minecraft-Spielereingaben (`keyUp`/`keyAttack` + Blickrichtung),
+ * keinerlei manipulierte Pakete und keinerlei externe Abhängigkeiten.
  */
 public final class MinerMacroController {
-	private static final float MAX_TURN_STEP_DEG = 18.0f;
-	private static final float TURN_ALIGN_TOLERANCE_DEG = 5.0f;
-	private static final float AIM_TOLERANCE_DEG = 12.0f;
-	private static final float MANUAL_LOOK_INTERRUPT_DEG = 14.0f;
-	private static final double WAYPOINT_ARRIVAL_TOLERANCE = 0.45;
-	private static final double MAX_APPROACH_DISTANCE = 64.0;
-	private static final double START_Y_CHECK_TOLERANCE = 1.5;
-	private static final double UNEXPECTED_JUMP_DIST_SQR = 3.5 * 3.5;
-	private static final long SERVER_LAG_GAP_MS = 1_500L;
-	private static final int MOVE_STUCK_LIMIT_TICKS = 80;
+	private static final Set<Block> ORES = Set.of(
+		Blocks.COAL_ORE, Blocks.IRON_ORE, Blocks.COPPER_ORE, Blocks.GOLD_ORE,
+		Blocks.DIAMOND_ORE, Blocks.LAPIS_ORE, Blocks.REDSTONE_ORE, Blocks.EMERALD_ORE,
+		Blocks.DEEPSLATE_COAL_ORE, Blocks.DEEPSLATE_IRON_ORE, Blocks.DEEPSLATE_COPPER_ORE,
+		Blocks.DEEPSLATE_GOLD_ORE, Blocks.DEEPSLATE_DIAMOND_ORE, Blocks.DEEPSLATE_LAPIS_ORE,
+		Blocks.DEEPSLATE_REDSTONE_ORE, Blocks.DEEPSLATE_EMERALD_ORE,
+		Blocks.NETHER_QUARTZ_ORE, Blocks.NETHER_GOLD_ORE, Blocks.ANCIENT_DEBRIS
+	);
 
-	private static MinerMacroController instance;
+	private static final MinerMacroController INSTANCE = new MinerMacroController();
 
-	private final ProgressStore progressStore;
-	private ProgressData progress;
-	private MacroStatus status = MacroStatus.IDLE;
-	private MacroPhase phase = MacroPhase.IDLE;
-	private String statusMessage = "Bereit";
+	private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+	private final MiningInput keys = MiningInput.CLIENT;
+	private final Aim aim = new Aim();
 
-	private MinerRoutePlan currentPlan = MinerRoutePlan.createVeylorDefault();
-	private List<MinerCell> currentRoute = List.of();
-	private FieldBounds currentBounds = null;
+	private ClientLevel level;
+	private LocalPlayer player;
+	private Pit pit;
+	private ResetRoute returning;
+	private int requestedDepth;
+	private int returnTicks;
+	private int outsideTicks;
+	private boolean cleared;
+	private boolean pausedByMenu;
 
-	// Laufzeit-Zustand
-	private int stepCooldownTicks = 0;
-	private int verifyLayerTicks = 0;
-	private int ticksWithoutBreak = 0;
-	private int lastCellRemainingBlocks = -1;
-	private int lastCellTrackedIndex = -1;
-	private BlockPos currentTargetBlock = null;
+	private Action followThrough;
+	private Action action;
+	private int age;
+	private int idle;
+	private int targets;
+	private int settle;
+	private int checkChunks;
+	private int steps;
+	private boolean aligned;
+	private boolean rotated;
+	private float oldYaw;
+	private float oldPitch;
 
-	private int moveStuckTicks = 0;
-	private double lastMoveCheckX = 0.0;
-	private double lastMoveCheckZ = 0.0;
-
-	private boolean hasLastTickState = false;
-	private double lastTickX = 0.0;
-	private double lastTickY = 0.0;
-	private double lastTickZ = 0.0;
-	private long lastTickWallMs = 0L;
-
-	private boolean commandedLookActive = false;
-	private float lastCommandedYaw = 0.0f;
-	private float lastCommandedPitch = 0.0f;
-
-	private boolean macroHoldingUp = false;
-	private boolean macroHoldingDown = false;
-	private boolean macroHoldingLeft = false;
-	private boolean macroHoldingRight = false;
-	private boolean macroHoldingShift = false;
-	private boolean macroHoldingAttack = false;
+	private MinerStatus status = MinerStatus.IDLE;
+	private String statusMessage = "Bereit (F8/Hotkey oder /vs miner start)";
 
 	private MinerMacroController() {
-		this.progressStore = new ProgressStore(ConfigManager.getInstance().getModConfigDir());
-		this.progress = progressStore.load();
-		if (this.progress != null && this.progress.getCompletedCount() > 0) {
-			this.status = MacroStatus.PAUSED;
-			this.statusMessage = this.progress.lastPauseReason.isBlank()
-				? "Gespeicherter Fortschritt geladen"
-				: this.progress.lastPauseReason;
-		}
 	}
 
-	public static synchronized MinerMacroController getInstance() {
-		if (instance == null) {
-			instance = new MinerMacroController();
-		}
-		return instance;
-	}
-
-	// --- Manuelle Konfiguration (NIEMALS automatisch von der Spielerposition überschrieben) ---
-
-	public synchronized void resetToVeylorDefaults(Minecraft mc) {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		cfg.minerStartX = MinerRoutePlan.VEYLOR_START_X;
-		cfg.minerStartY = MinerRoutePlan.VEYLOR_START_FOOT_Y;
-		cfg.minerStartZ = MinerRoutePlan.VEYLOR_START_Z;
-		cfg.minerMiningY = MinerRoutePlan.VEYLOR_FIRST_MINING_Y;
-		cfg.minerOrientation = MinerSpiralRoute.VEYLOR_START_DIRECTION.name();
-		cfg.minerOriginX = MinerSpiralRoute.VEYLOR_MIN_X;
-		cfg.minerOriginZ = MinerSpiralRoute.VEYLOR_MIN_Z;
-		cfg.minerFieldWidth = MinerSpiralRoute.VEYLOR_FIELD_WIDTH;
-		cfg.minerFieldLength = MinerSpiralRoute.VEYLOR_FIELD_LENGTH;
-		cfg.minerCellSize = MinerSpiralRoute.VEYLOR_CELL_SIZE;
-		cfg.minerLayerDropBlocks = MinerSpiralRoute.VEYLOR_LAYER_DROP_BLOCKS;
-		ConfigManager.getInstance().save();
-
-		currentPlan = MinerRoutePlan.createFromConfig(cfg);
-		sendFeedback(mc, "§b[VeylorSky Miner] §aVeylor-Standard geladen: §fStart ("
-			+ fmtCoord(cfg.minerStartX) + ", " + fmtCoord(cfg.minerStartY) + ", " + fmtCoord(cfg.minerStartZ)
-			+ "), Abbau Y=" + cfg.minerMiningY
-			+ ", Feld X:" + cfg.minerOriginX + "–" + (cfg.minerOriginX + cfg.minerFieldWidth - 1)
-			+ " Z:" + cfg.minerOriginZ + "–" + (cfg.minerOriginZ + cfg.minerFieldLength - 1)
-			+ ", Y-" + cfg.minerLayerDropBlocks);
-	}
-
-	public synchronized void setStartPositionManual(
-		Minecraft mc,
-		double startX,
-		double startFootY,
-		double startZ,
-		int miningY,
-		MinerFieldOrientation direction
-	) {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		cfg.minerStartX = startX;
-		cfg.minerStartY = startFootY;
-		cfg.minerStartZ = startZ;
-		cfg.minerMiningY = miningY;
-		if (direction != null) {
-			cfg.minerOrientation = direction.name();
-		}
-		ConfigManager.getInstance().save();
-		currentPlan = MinerRoutePlan.createFromConfig(cfg);
-		sendFeedback(mc, "§b[VeylorSky Miner] §aStartposition gespeichert: §fX="
-			+ fmtCoord(cfg.minerStartX) + ", Fuß-Y=" + fmtCoord(cfg.minerStartY)
-			+ ", Z=" + fmtCoord(cfg.minerStartZ) + ", Abbau-Y=" + cfg.minerMiningY
-			+ ", Richtung=" + MinerFieldOrientation.fromNameOrDefault(cfg.minerOrientation).displayName);
+	public static MinerMacroController getInstance() {
+		return INSTANCE;
 	}
 
 	// --- Öffentliche Steuerung ---
 
-	public synchronized boolean start(Minecraft mc) {
+	public synchronized int start(Minecraft mc) {
+		int depth = ConfigManager.getInstance().getConfig().minerManualDepth;
+		return start(mc, depth);
+	}
+
+	public synchronized int start(Minecraft mc, int depth) {
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
 		if (!cfg.modEnabled || !cfg.minerMacroEnabled) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §cMiner-Makro ist in den Einstellungen deaktiviert.");
-			return false;
+			return say(mc, "Miner-Makro ist in den Einstellungen deaktiviert.");
 		}
-		if (mc == null || mc.player == null || mc.level == null) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §cKein aktives Spiel / Welt geladen.");
-			return false;
+		stopInternal(mc, null, MinerStatus.IDLE);
+		if (mc == null || mc.player == null || mc.level == null || mc.gameMode == null) {
+			statusMessage = "Kein aktives Spiel / Welt geladen.";
+			return 0;
 		}
-		if (!mc.player.isAlive()) {
-			pause(mc, "Spieler ist nicht am Leben");
-			return false;
+		player = mc.player;
+		level = mc.level;
+		String reason = problem();
+		if (reason != null) {
+			return stopInternal(mc, reason, MinerStatus.STOPPED);
 		}
-		if (!MinerSpiralRoute.isValidConfiguration(cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize)) {
-			status = MacroStatus.PAUSED;
-			statusMessage = "Ungültige Feldmaße (" + cfg.minerFieldWidth + "x" + cfg.minerFieldLength + " / " + cfg.minerCellSize + ")";
-			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage);
-			return false;
+		if (!player.onGround()) {
+			return stopInternal(mc, "Bitte auf festem Boden starten.", MinerStatus.STOPPED);
 		}
-
-		// Plan ausschließlich aus fest gespeicherter Konfiguration bauen — NIEMALS Spielerposition als Ursprung!
-		currentPlan = MinerRoutePlan.createFromConfig(cfg);
-		currentRoute = currentPlan.getCells();
-		currentBounds = currentPlan.getBounds();
-		StartPoint sp = currentPlan.getStartPoint();
-
-		// Aktuelle Spielerposition dient ausschließlich zur Berechnung der Anfahrt & Sicherheitsprüfung
-		ApproachInfo approach = currentPlan.computeApproachFrom(
-			mc.player.getX(), mc.player.getY(), mc.player.getZ()
-		);
-		if (approach.horizontalDistance() > MAX_APPROACH_DISTANCE) {
-			status = MacroStatus.PAUSED;
-			statusMessage = "Startpunkt (" + fmtCoord(sp.playerX()) + ", " + fmtCoord(sp.playerFootY()) + ", "
-				+ fmtCoord(sp.playerZ()) + ") ist zu weit entfernt (" + String.format(Locale.GERMANY, "%.1f", approach.horizontalDistance()) + " Blöcke)";
-			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage);
-			return false;
+		pit = Pit.detect(this::block, player.getBlockX(), player.getBlockY(), player.getBlockZ(), depth);
+		if (pit == null) {
+			return stopInternal(mc,
+				"Keine geschlossene Bedrock-Grube erkannt. Auf der oberen Ebene starten. "
+					+ "Bei unbekanntem Boden /vs miner start <Tiefe> verwenden.",
+				MinerStatus.STOPPED);
 		}
-		if (Math.abs(approach.deltaY()) > 8.0) {
-			status = MacroStatus.PAUSED;
-			statusMessage = "Spielerhöhe (Y=" + fmtCoord(mc.player.getY()) + ") weicht stark von Start-Fußhöhe (Y="
-				+ fmtCoord(sp.playerFootY()) + ") ab";
-			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage);
-			return false;
+		if (!loaded()) {
+			return stopInternal(mc, "Grube nicht vollständig geladen. Sichtweite prüfen.", MinerStatus.STOPPED);
 		}
-
-		progress = new ProgressData();
-		progress.startPlayerX = sp.playerX();
-		progress.startPlayerY = sp.playerFootY();
-		progress.startPlayerZ = sp.playerZ();
-		progress.firstMiningY = sp.miningY();
-		progress.fieldOriginX = cfg.minerOriginX;
-		progress.fieldOriginZ = cfg.minerOriginZ;
-		progress.orientationName = sp.direction().name();
-		progress.fieldWidth = cfg.minerFieldWidth;
-		progress.fieldLength = cfg.minerFieldLength;
-		progress.cellSize = cfg.minerCellSize;
-		progress.layerDropBlocks = currentPlan.getLayerDropBlocks();
-		progress.currentLayer = 1;
-		progress.currentLayerY = sp.miningY();
-		progress.currentFootY = sp.playerFootY();
-		progress.currentCellIndex = 0;
-		progress.currentRing = currentRoute.get(0).ring();
-		progress.totalCellsPerLayer = currentRoute.size();
-		progress.lastSafeX = mc.player.getX();
-		progress.lastSafeY = mc.player.getY();
-		progress.lastSafeZ = mc.player.getZ();
-		progress.dimensionId = mc.level.dimension().toString();
-		progress.serverAddress = currentServerTag();
-		progress.lastPauseReason = "";
-		progressStore.save(progress);
-
-		resetRuntimeCounters(mc);
-		status = MacroStatus.ACTIVE;
-		phase = MacroPhase.MOVING_TO_START;
-		statusMessage = "Fahre zum festen Startpunkt (" + fmtCoord(sp.playerX()) + ", " + fmtCoord(sp.playerFootY())
-			+ ", " + fmtCoord(sp.playerZ()) + ")...";
-		sendFeedback(mc, "§b[VeylorSky Miner] §aStarte Anfahrt zum festen Startpunkt: §f("
-			+ fmtCoord(sp.playerX()) + ", " + fmtCoord(sp.playerFootY()) + ", " + fmtCoord(sp.playerZ())
-			+ ") §7| Abbau-Y=" + sp.miningY() + " | Richtung: " + sp.direction().displayName);
-		return true;
+		requestedDepth = depth;
+		keys.start();
+		age = idle = targets = settle = checkChunks = steps = 0;
+		pausedByMenu = false;
+		status = MinerStatus.ACTIVE;
+		statusMessage = buildActiveSummary();
+		return say(mc, statusMessage);
 	}
 
-	public synchronized boolean resume(Minecraft mc) {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		if (!cfg.modEnabled || !cfg.minerMacroEnabled) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §cMiner-Makro ist deaktiviert.");
-			return false;
-		}
-		if (mc == null || mc.player == null || mc.level == null) {
-			return false;
-		}
-		if (progress == null) {
-			progress = progressStore.load();
-		}
-		if (progress == null || progress.totalCellsPerLayer <= 0) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §eKein gespeicherter Fortschritt vorhanden — starte neu.");
-			return start(mc);
-		}
-		if (!mc.player.isAlive()) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §cFortsetzen nicht möglich: Spieler ist tot.");
-			return false;
-		}
-
-		// Strenge Kompatibilitätsprüfung gegen die fest gespeicherten Start-/Feldwerte
-		String curDim = mc.level.dimension().toString();
-		String curSrv = currentServerTag();
-		if (!progress.isCompatibleWith(
-			cfg.minerStartX, cfg.minerStartY, cfg.minerStartZ, cfg.minerMiningY,
-			cfg.minerOriginX, cfg.minerOriginZ,
-			cfg.minerOrientation, cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize, cfg.minerLayerDropBlocks,
-			curDim, curSrv
-		)) {
-			status = MacroStatus.PAUSED;
-			statusMessage = "Gespeicherter Fortschritt passt nicht zur aktuellen Start-/Feldkonfiguration!";
-			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage + " Bitte Fortschritt zurücksetzen.");
-			return false;
-		}
-
-		currentPlan = MinerRoutePlan.createFromConfig(cfg);
-		currentRoute = currentPlan.getCells();
-		currentBounds = currentPlan.getBounds();
-
-		if (Math.abs(mc.player.getY() - progress.currentFootY) > 4.0) {
-			status = MacroStatus.PAUSED;
-			statusMessage = "Fußhöhe (Y=" + fmtCoord(mc.player.getY()) + ") weicht von Ebene "
-				+ progress.currentLayer + " ab (erwartet Y=" + fmtCoord(progress.currentFootY) + ")";
-			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage);
-			return false;
-		}
-
-		resetRuntimeCounters(mc);
-		advanceIndexToNextIncomplete();
-		progress.lastPauseReason = "";
-		status = MacroStatus.ACTIVE;
-		if (progress.currentCellIndex >= currentRoute.size()) {
-			phase = MacroPhase.DESCENDING_LAYER;
-		} else if (progress.getCompletedCount() == 0 && progress.currentCellIndex == 0) {
-			phase = MacroPhase.MOVING_TO_START;
-		} else {
-			phase = MacroPhase.MOVING_TO_CELL;
-		}
-		statusMessage = "Fortgesetzt: Ebene " + progress.currentLayer
-			+ " (Abbau Y=" + progress.currentLayerY + ", Fuß Y=" + fmtCoord(progress.currentFootY) + ")";
-		sendFeedback(mc, "§b[VeylorSky Miner] §a" + statusMessage + " §7("
-			+ progress.getCompletedCount() + " / " + currentRoute.size() + ")");
-		return true;
+	public synchronized int stop(Minecraft mc, String reason) {
+		return stopInternal(mc, reason == null ? "Gestoppt." : reason, MinerStatus.STOPPED);
 	}
 
-	public synchronized void pause(Minecraft mc, String reason) {
-		releaseAllKeys(mc);
-		if (status == MacroStatus.ACTIVE) {
-			status = MacroStatus.PAUSED;
-		} else if (status == MacroStatus.IDLE && reason != null && !reason.isBlank()) {
-			status = MacroStatus.PAUSED;
-		}
-		phase = MacroPhase.IDLE;
-		statusMessage = (reason == null || reason.isBlank()) ? "Manuell pausiert" : reason;
-		if (progress != null) {
-			progress.lastPauseReason = statusMessage;
-			if (mc != null && mc.player != null) {
-				progress.lastSafeX = mc.player.getX();
-				progress.lastSafeY = mc.player.getY();
-				progress.lastSafeZ = mc.player.getZ();
-			}
-			progressStore.save(progress);
-		}
-		commandedLookActive = false;
-		hasLastTickState = false;
-		if (mc != null && mc.player != null) {
-			mc.player.sendOverlayMessage(Component.literal("§b[Miner] §ePausiert: §f" + statusMessage));
-			VeylorSkyMod.LOGGER.info("[MinerMacro] Pausiert: {}", statusMessage);
-		}
-	}
-
-	public synchronized void emergencyStop(Minecraft mc, String reason) {
-		releaseAllKeys(mc);
-		if (mc != null && mc.gameMode != null) {
-			mc.gameMode.stopDestroyBlock();
-		}
-		status = MacroStatus.STOPPED;
-		phase = MacroPhase.IDLE;
-		statusMessage = (reason == null || reason.isBlank()) ? "Not-Aus ausgelöst" : reason;
-		if (progress != null) {
-			progress.lastPauseReason = statusMessage;
-			progressStore.save(progress);
-		}
-		commandedLookActive = false;
-		hasLastTickState = false;
-		if (mc != null && mc.player != null) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §cSTOPP: §f" + statusMessage);
-		}
-	}
-
-	public synchronized void togglePauseOrStart(Minecraft mc) {
-		if (status == MacroStatus.ACTIVE) {
-			pause(mc, "Manuell pausiert (Hotkey)");
-		} else if (status == MacroStatus.PAUSED && progress != null && progress.getCompletedCount() < progress.totalCellsPerLayer) {
-			resume(mc);
-		} else {
+	public synchronized void toggleStartStop(Minecraft mc) {
+		if (pit != null) {
+			stop(mc, "Gestoppt.");
+		} else if (mc != null && mc.gui != null && mc.gui.screen() == null) {
 			start(mc);
 		}
 	}
 
-	public synchronized void resetProgress(Minecraft mc) {
-		releaseAllKeys(mc);
-		status = MacroStatus.IDLE;
-		phase = MacroPhase.IDLE;
-		statusMessage = "Fortschritt zurückgesetzt";
-		progress = null;
-		currentRoute = List.of();
-		currentBounds = null;
-		commandedLookActive = false;
-		hasLastTickState = false;
-		progressStore.delete();
-		if (mc != null && mc.player != null) {
-			sendFeedback(mc, "§b[VeylorSky Miner] §eFortschritt gelöscht.");
+	public synchronized void toggleCursor(Minecraft mc) {
+		if (pit == null || mc == null || mc.gui == null || mc.gui.screen() != null || !mc.isWindowActive()) {
+			return;
 		}
+		keys.toggleCursor();
+		if (keys.detached()) {
+			mc.mouseHandler.releaseMouse();
+		} else {
+			mc.mouseHandler.grabMouse();
+		}
+		say(mc, keys.detached() ? "Maus frei. Hotkey erneut zum Einfangen." : "Maus wieder im Spiel.");
 	}
 
 	public synchronized void onDisconnect() {
-		if (status == MacroStatus.ACTIVE) {
-			pause(Minecraft.getInstance(), "Verbindung getrennt");
-		} else {
-			releaseAllKeys(Minecraft.getInstance());
-		}
-		hasLastTickState = false;
-		commandedLookActive = false;
+		stopInternal(Minecraft.getInstance(), null, MinerStatus.IDLE);
 	}
 
-	// --- Tick-Ausführung (vereinfachte, präzise Phasen-Maschine) ---
-
-	public synchronized void onClientTick(Minecraft mc) {
-		if (status != MacroStatus.ACTIVE) {
+	/**
+	 * Wertet ausschließlich echte Server-Systemmeldungen auf Veylors Mine-Reset-Hinweis aus.
+	 */
+	public synchronized void onSystemMessage(String rawText) {
+		if (rawText == null || pit == null || !ResetRoute.matches(rawText)) {
 			return;
 		}
+		Minecraft mc = Minecraft.getInstance();
+		if (player != mc.player || level != mc.level) {
+			return;
+		}
+		release(mc);
+		resetAction();
+		followThrough = null;
+		settle = returnTicks = outsideTicks = 0;
+		returning = new ResetRoute(pit, requestedDepth, this::entranceHeight);
+		status = MinerStatus.WAITING_RESET;
+		statusMessage = "Reset erkannt — warte auf gefüllte Mine.";
+		say(mc, statusMessage);
+	}
+
+	/**
+	 * Muss über {@code ClientTickEvents.START_CLIENT_TICK} aufgerufen werden,
+	 * damit Bewegung/Angriff vor {@code Minecraft.handleKeybinds()} anliegen.
+	 */
+	public synchronized void onStartClientTick(Minecraft mc) {
+		if (pit == null) {
+			return;
+		}
+		release(mc);
 		ModConfig cfg = ConfigManager.getInstance().getConfig();
 		if (!cfg.modEnabled || !cfg.minerMacroEnabled) {
-			pause(mc, "Makro in Einstellungen deaktiviert");
+			stopInternal(mc, "Miner-Makro in Einstellungen deaktiviert.", MinerStatus.STOPPED);
 			return;
 		}
-		if (mc == null || mc.player == null || mc.level == null || mc.gameMode == null) {
-			pause(mc, "Welt/Verbindung nicht verfügbar");
+		if (mc == null || player != mc.player || level != mc.level || mc.gameMode == null) {
+			stopInternal(mc, null, MinerStatus.IDLE);
 			return;
 		}
-		LocalPlayer player = mc.player;
-		ClientLevel level = mc.level;
+		boolean menuOpen = mc.gui != null && (mc.gui.screen() != null || mc.gui.overlay() != null);
+		if (!keys.canPlay(menuOpen, mc.isPaused(), mc.isWindowActive(), mc.mouseHandler.isMouseGrabbed()) || player.isUsingItem()) {
+			followThrough = null;
+			settle = 0;
+			resetAction();
+			pausedByMenu = menuOpen || mc.isPaused();
+			if (returning == null && !cleared) {
+				status = MinerStatus.PAUSED;
+				statusMessage = menuOpen ? "Pausiert (Menü geöffnet)" : "Pausiert";
+			}
+			return;
+		}
+		pausedByMenu = false;
 
-		if (!player.isAlive() || player.getHealth() <= 0.0f) {
-			pause(mc, "Spieler gestorben");
+		String reason = problem();
+		if (reason != null) {
+			stopInternal(mc, reason, MinerStatus.STOPPED);
 			return;
 		}
-		if (mc.gui != null && mc.gui.screen() != null) {
-			pause(mc, "Menü geöffnet — Makro sicher pausiert");
+		if (mc.getCameraEntity() != player) {
+			stopInternal(mc, "Kamera gewechselt.", MinerStatus.STOPPED);
 			return;
 		}
-		if (!mc.isWindowActive()) {
-			pause(mc, "Spielfenster nicht im Fokus");
+		if (returning != null) {
+			status = returning.confirmed() ? MinerStatus.RETURNING : MinerStatus.WAITING_RESET;
+			returnFromEntrance(mc);
 			return;
 		}
-
-		long nowMs = System.currentTimeMillis();
-		if (hasLastTickState) {
-			if (cfg.minerAutoPauseOnProblem && (nowMs - lastTickWallMs) > SERVER_LAG_GAP_MS) {
-				pause(mc, "Server-/Client-Lag erkannt");
+		if (!pit.inside(player.getBlockX(), player.getBlockZ()) || player.getY() < pit.bottom - .05
+			|| player.getY() > pit.top + 1 || ((outsideTicks > 0 || ++checkChunks % 20 == 0) && !loaded())) {
+			// Das Positionspaket kann einige Ticks vor der Servermeldung eintreffen.
+			resetAction();
+			followThrough = null;
+			settle = 0;
+			if (++outsideTicks > 60) {
+				stopInternal(mc, "Grube verlassen oder nicht mehr vollständig geladen.", MinerStatus.STOPPED);
+			}
+			return;
+		}
+		outsideTicks = 0;
+		if (cleared) {
+			status = MinerStatus.CLEARED;
+			statusMessage = "Grube leer — warte auf nächsten Reset.";
+			return;
+		}
+		status = MinerStatus.ACTIVE;
+		if (!player.onGround()) {
+			followThrough = null;
+			settle = 0;
+			resetAction();
+			return;
+		}
+		if (settle > 0) {
+			settle--;
+			advanceAfterHit(mc);
+			return;
+		}
+		if (action == null) {
+			if (followThrough == null && player.getDeltaMovement().horizontalDistanceSqr() > .0016) {
 				return;
 			}
-			double dx = player.getX() - lastTickX;
-			double dy = player.getY() - lastTickY;
-			double dz = player.getZ() - lastTickZ;
-			if (cfg.minerAutoPauseOnProblem && (dx * dx + dy * dy + dz * dz) > UNEXPECTED_JUMP_DIST_SQR) {
-				pause(mc, "Unerwartete Positionsänderung / Teleport erkannt");
+			followThrough = null;
+			action = pit.next(player.getX(), player.getBlockY(), player.getZ(),
+				player.getEyeY() - player.getY(), player.blockInteractionRange() - .05);
+			if (action.mode() == Mode.DONE) {
+				cleared = true;
+				resetAction();
+				status = MinerStatus.CLEARED;
+				statusMessage = "Grube leer — warte auf nächsten Reset.";
+				say(mc, statusMessage);
 				return;
 			}
-		}
-
-		if (progress != null && !progress.dimensionId.isBlank() && !progress.dimensionId.equals(level.dimension().toString())) {
-			pause(mc, "Dimension gewechselt");
-			return;
-		}
-		// Außerhalb von MOVING_TO_START strikte Feldgrenzen prüfen
-		if (phase != MacroPhase.MOVING_TO_START && currentBounds != null
-			&& !currentBounds.contains(player.getX(), player.getZ(), cfg.minerSafeBoundsMargin)) {
-			pause(mc, "Spieler hat das Miner-Feld verlassen");
-			return;
-		}
-		if (detectManualIntervention(mc, player)) {
-			pause(mc, "Manueller Spielereingriff erkannt");
-			return;
-		}
-
-		lastTickX = player.getX();
-		lastTickY = player.getY();
-		lastTickZ = player.getZ();
-		lastTickWallMs = nowMs;
-		hasLastTickState = true;
-
-		if (stepCooldownTicks > 0) {
-			stepCooldownTicks--;
-			return;
-		}
-
-		if (currentRoute.isEmpty() || progress == null) {
-			pause(mc, "Route nicht initialisiert");
-			return;
-		}
-
-		switch (phase) {
-			case MOVING_TO_START -> tickMovingToStart(mc, player, level, cfg);
-			case MOVING_TO_CELL -> tickMovingToCell(mc, player, level, cfg);
-			case ALIGNING_DIRECTION -> tickAligningDirection(mc, player, level, cfg);
-			case MINING_CELL -> tickMiningCell(mc, player, level, cfg);
-			case DESCENDING_LAYER -> tickDescendingLayer(mc, player, level, cfg);
-			case VERIFYING_LAYER -> tickVerifyingLayer(mc, player, level, cfg);
-			case IDLE -> {}
-		}
-
-		lastCommandedYaw = player.getYRot();
-		lastCommandedPitch = player.getXRot();
-		commandedLookActive = true;
-	}
-
-	/**
-	 * Phase 1: Fährt zuerst immer den fest eingestellten Startpunkt (Standard: 1537.5, 85, 1.5) an,
-	 * überprüft die Fußhöhe und richtet anschließend die Blickrichtung auf Süden (+Z) aus.
-	 */
-	private void tickMovingToStart(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
-		double tx = progress.startPlayerX;
-		double tz = progress.startPlayerZ;
-		double expectedFootY = progress.currentFootY;
-
-		double dx = tx - player.getX();
-		double dz = tz - player.getZ();
-		double horizDist = Math.sqrt(dx * dx + dz * dz);
-
-		// Sichere Höhenprüfung
-		double dy = Math.abs(player.getY() - expectedFootY);
-		if (horizDist <= 1.5 && dy > START_Y_CHECK_TOLERANCE) {
-			pause(mc, "Startpunkt-Fußhöhe stimmt nicht (Ist Y=" + fmtCoord(player.getY())
-				+ ", erwartet Y=" + fmtCoord(expectedFootY) + ")");
-			return;
-		}
-
-		if (horizDist > WAYPOINT_ARRIVAL_TOLERANCE) {
-			moveSafelyTowardWaypoint(mc, player, level, tx, tz, "Startpunkt (" + fmtCoord(tx) + ", " + fmtCoord(tz) + ")");
-			statusMessage = "Anfahrt zum Startpunkt (" + fmtCoord(tx) + ", " + fmtCoord(expectedFootY) + ", " + fmtCoord(tz)
-				+ ") • " + String.format(Locale.GERMANY, "%.1f m", horizDist);
-			return;
-		}
-
-		// Am festen Startpunkt angekommen: stehen bleiben, Höhe prüfen und exakt auf Startrichtung ausrichten
-		releaseMovementKeys(mc);
-		moveStuckTicks = 0;
-
-		if (dy > 0.75) {
-			pause(mc, "Am Startpunkt falsche Fußhöhe (Ist Y=" + fmtCoord(player.getY())
-				+ ", erwartet Y=" + fmtCoord(expectedFootY) + ")");
-			return;
-		}
-
-		MinerFieldOrientation startDir = MinerFieldOrientation.fromNameOrDefault(progress.orientationName);
-		boolean aligned = smoothLookToward(player, startDir.minecraftYaw, 0.0f, TURN_ALIGN_TOLERANCE_DEG);
-		if (!aligned) {
-			statusMessage = "Richte Blickrichtung am Startpunkt aus (" + startDir.displayName + ")...";
-			return;
-		}
-
-		// Bereit zum Mining am ersten festen Mittelpunkt!
-		phase = MacroPhase.MINING_CELL;
-		ticksWithoutBreak = 0;
-		lastCellTrackedIndex = -1;
-		statusMessage = "Startpunkt erreicht — starte 3×3-Abbau auf Y=" + progress.currentLayerY;
-	}
-
-	/**
-	 * Phase 2: Bewegt sich strikt entlang gerader Linien zum festen Mittelpunkt des aktuellen 3×3-Bereichs.
-	 * Es wird niemals ein einzelner zufälliger Block innerhalb der Fläche als Bewegungsziel genutzt.
-	 */
-	private void tickMovingToCell(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		advanceIndexToNextIncomplete();
-		if (progress.currentCellIndex >= currentRoute.size()) {
-			handleLayerCompleted(mc, player, cfg);
-			return;
-		}
-
-		MinerCell cell = currentRoute.get(progress.currentCellIndex);
-		progress.currentRing = cell.ring();
-		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
-
-		// Vor einer 90°-Linkskurve sauber anhalten und exakt um 90° links drehen
-		if (cell.turnKind() == MinerSpiralRoute.TurnKind.TURN_LEFT_90) {
-			float dYaw = Math.abs(wrapDegrees(cell.heading().minecraftYaw - player.getYRot()));
-			if (dYaw > 10.0f) {
-				releaseMovementKeys(mc);
-				phase = MacroPhase.ALIGNING_DIRECTION;
-				statusMessage = "90° Links → " + cell.heading().displayName;
+			if (action.mode() == Mode.BLOCKED) {
+				stopInternal(mc, "Kein sicherer Weg oder Restblöcke verdeckt. Position prüfen und neu starten.", MinerStatus.STOPPED);
 				return;
 			}
 		}
-
-		// Sicherheitsprüfung der Fußhöhe
-		if (Math.abs(player.getY() - progress.currentFootY) > START_Y_CHECK_TOLERANCE) {
-			pause(mc, "Fußhöhe weicht auf Ebene " + progress.currentLayer + " ab (Ist Y="
-				+ fmtCoord(player.getY()) + ", erwartet Y=" + fmtCoord(progress.currentFootY) + ")");
+		if (++age > 200 || ++idle > 3600 || steps > 384) {
+			stopInternal(mc, "Kein Fortschritt. Prüfe Werkzeug, Ziel und Weg.", MinerStatus.STOPPED);
 			return;
 		}
-
-		double wx = cell.centerX() + 0.5;
-		double wz = cell.centerZ() + 0.5;
-		double dx = wx - player.getX();
-		double dz = wz - player.getZ();
-		double horizDist = Math.sqrt(dx * dx + dz * dz);
-
-		if (horizDist > WAYPOINT_ARRIVAL_TOLERANCE) {
-			moveSafelyTowardWaypoint(mc, player, level, wx, wz, "Mittelpunkt (" + cell.centerX() + ", " + cell.centerZ() + ")");
-			statusMessage = "Fahre zu Mittelpunkt (" + cell.centerX() + ", " + cell.centerZ() + ") • "
-				+ cell.turnKind().displayName + " (" + cell.heading().displayName + ")";
-			return;
-		}
-
-		// Fest auf dem Mittelpunkt angekommen — stehen bleiben und 3×3-Bereich abbauen
-		releaseMovementKeys(mc);
-		moveStuckTicks = 0;
-		phase = MacroPhase.MINING_CELL;
-		statusMessage = "Mittelpunkt (" + cell.centerX() + ", " + cell.centerZ() + ") erreicht — 3×3-Abbau";
-	}
-
-	/**
-	 * Phase 3: Führt die exakte 90°-Linksdrehung im Stand aus, bevor die nächste gerade Linie gestartet wird.
-	 */
-	private void tickAligningDirection(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		releaseMovementKeys(mc);
-		advanceIndexToNextIncomplete();
-		if (progress.currentCellIndex >= currentRoute.size()) {
-			handleLayerCompleted(mc, player, cfg);
-			return;
-		}
-		MinerCell cell = currentRoute.get(progress.currentCellIndex);
-		boolean aligned = smoothLookToward(player, cell.heading().minecraftYaw, 0.0f, TURN_ALIGN_TOLERANCE_DEG);
-		statusMessage = "Drehe 90° Links → " + cell.heading().displayName;
-		if (aligned) {
-			double wx = cell.centerX() + 0.5;
-			double wz = cell.centerZ() + 0.5;
-			double horizDist = Math.hypot(wx - player.getX(), wz - player.getZ());
-			phase = horizDist > WAYPOINT_ARRIVAL_TOLERANCE ? MacroPhase.MOVING_TO_CELL : MacroPhase.MINING_CELL;
-		}
-	}
-
-	/**
-	 * Phase 4: Steht fest auf dem Mittelpunkt der aktuellen 3×3-Fläche und baut ausschließlich
-	 * die 9 Blöcke auf {@code progress.currentLayerY} ab. Kein Umherlaufen zwischen Blöcken!
-	 */
-	private void tickMiningCell(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		advanceIndexToNextIncomplete();
-		if (progress.currentCellIndex >= currentRoute.size()) {
-			handleLayerCompleted(mc, player, cfg);
-			return;
-		}
-
-		releaseMovementKeys(mc);
-		MinerCell cell = currentRoute.get(progress.currentCellIndex);
-		progress.currentRing = cell.ring();
-		int y = progress.currentLayerY;
-
-		// Sneaken, falls unter dem Spieler gerade kein fester Block liegt
-		boolean supportBelow = hasSolidSupport(level, BlockPos.containing(player.getX(), player.getY() - 0.5, player.getZ()));
-		setMacroKey(mc.options.keyShift, !supportBelow, KeySlot.SHIFT);
-
-		BlockPos nextBlock = selectTargetBlockFromCenter(level, cell, y);
-		int remaining = countBreakableBlocksInCell(level, cell, y);
-
-		if (remaining == 0 || nextBlock == null) {
-			markCellComplete(mc, player, cell.index(), cfg);
-			phase = (progress.currentCellIndex >= currentRoute.size()) ? MacroPhase.DESCENDING_LAYER : MacroPhase.MOVING_TO_CELL;
-			return;
-		}
-
-		// Stillstandsüberwachung
-		if (lastCellTrackedIndex != cell.index()) {
-			lastCellTrackedIndex = cell.index();
-			lastCellRemainingBlocks = remaining;
-			ticksWithoutBreak = 0;
-		} else if (remaining < lastCellRemainingBlocks) {
-			lastCellRemainingBlocks = remaining;
-			ticksWithoutBreak = 0;
+		if (action.mode() == Mode.WALK) {
+			walk(mc);
 		} else {
-			ticksWithoutBreak++;
+			mine(mc);
 		}
-		currentTargetBlock = nextBlock;
-
-		if (cfg.minerAutoPauseOnProblem && ticksWithoutBreak >= cfg.minerMineTimeoutTicks) {
-			pause(mc, "Abbau in Bereich " + (cell.index() + 1) + " (" + cell.centerX() + ", " + cell.centerZ()
-				+ ") schreitet nicht voran (Stillstand/Lag)");
-			return;
-		}
-
-		double targetX = nextBlock.getX() + 0.5;
-		double targetY = nextBlock.getY() + (player.getEyeY() > nextBlock.getY() + 1.0 ? 0.85 : 0.5);
-		double targetZ = nextBlock.getZ() + 0.5;
-		float[] angles = computeYawPitch(player.getX(), player.getEyeY(), player.getZ(), targetX, targetY, targetZ);
-		boolean aimed = smoothLookToward(player, angles[0], angles[1], AIM_TOLERANCE_DEG);
-		setMacroKey(mc.options.keyAttack, aimed, KeySlot.ATTACK);
-
-		statusMessage = "Ebene " + progress.currentLayer + " (Y=" + y + ") • Mittelpunkt ("
-			+ cell.centerX() + ", " + cell.centerZ() + ") • Rest: " + remaining + "/9";
+		statusMessage = buildActiveSummary();
 	}
 
-	private void handleLayerCompleted(Minecraft mc, LocalPlayer player, ModConfig cfg) {
-		// Gegen realen Weltzustand verifizieren, dass keine geladenen Restblöcke übrig sind
-		if (mc != null && mc.level != null) {
-			int incompleteIdx = findFirstIncompleteLoadedCell(mc.level, progress.currentLayerY);
-			if (incompleteIdx >= 0) {
-				progress.completedCells.remove(incompleteIdx);
-				progress.currentCellIndex = incompleteIdx;
-				progress.currentRing = currentRoute.get(incompleteIdx).ring();
-				progressStore.save(progress);
-				phase = MacroPhase.MOVING_TO_CELL;
-				statusMessage = "Restblöcke in Bereich " + (incompleteIdx + 1) + " gefunden — fahre hin";
-				return;
-			}
+	/**
+	 * Muss über {@code ClientTickEvents.END_CLIENT_TICK} aufgerufen werden,
+	 * damit die Kamera zwischen zwei Simulationsticks weich interpoliert wird.
+	 */
+	public synchronized void onEndClientTick(Minecraft mc) {
+		if (rotated && player != null && mc != null && mc.player == player) {
+			player.yRotO = oldYaw;
+			player.xRotO = oldPitch;
 		}
-
-		releaseAllKeys(mc);
-		if (!cfg.minerAutoDescend) {
-			status = MacroStatus.COMPLETED;
-			phase = MacroPhase.IDLE;
-			statusMessage = "Ebene " + progress.currentLayer + " vollständig abgebaut!";
-			progressStore.save(progress);
-			sendFeedback(mc, "§b[VeylorSky Miner] §a" + statusMessage);
-			return;
-		}
-		if (cfg.minerMaxLayers > 0 && progress.currentLayer >= cfg.minerMaxLayers) {
-			status = MacroStatus.COMPLETED;
-			phase = MacroPhase.IDLE;
-			statusMessage = "Maximale Ebenenanzahl (" + cfg.minerMaxLayers + ") erreicht!";
-			progressStore.save(progress);
-			sendFeedback(mc, "§b[VeylorSky Miner] §a" + statusMessage);
-			return;
-		}
-
-		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
-		phase = MacroPhase.DESCENDING_LAYER;
-		verifyLayerTicks = 0;
-		statusMessage = "Ebene " + progress.currentLayer + " fertig — senke " + dropBlocks + " Blöcke ab (Abbau Y="
-			+ (progress.currentLayerY - dropBlocks) + ", Fuß Y=" + fmtCoord(progress.currentFootY - dropBlocks) + ")...";
-		progressStore.save(progress);
+		rotated = false;
 	}
 
-	private void tickDescendingLayer(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
-		setMacroKey(mc.options.keyShift, true, KeySlot.SHIFT);
+	// --- Interne GrubenMiner-1.3.1-Logik ---
 
-		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
-		int targetMiningY = progress.currentLayerY - dropBlocks;
-		double targetFootY = progress.currentFootY - dropBlocks;
-		int landingFeetBlockY = (int) Math.floor(targetFootY);
-
-		BlockPos landingFeet = BlockPos.containing(player.getX(), landingFeetBlockY, player.getZ());
-		BlockPos groundUnder = landingFeet.below();
-		if (!isSafeLandingColumn(level, landingFeet, groundUnder)) {
-			// Alternativ über dem festen Start-Mittelpunkt (1537, 1) prüfen — X/Z bleiben unverändert!
-			MinerCell firstNext = currentRoute.get(0);
-			BlockPos altFeet = new BlockPos(firstNext.centerX(), landingFeetBlockY, firstNext.centerZ());
-			if (!isSafeLandingColumn(level, altFeet, altFeet.below())) {
-				pause(mc, "Neue Ebene (Abbau Y=" + targetMiningY + ", Fuß Y=" + fmtCoord(targetFootY)
-					+ ") nicht sicher erreichbar (blockiert/Void/Flüssigkeit)");
-				return;
-			}
-			moveSafelyTowardWaypoint(mc, player, level, altFeet.getX() + 0.5, altFeet.getZ() + 0.5, "Ebenenwechsel-Punkt");
-			return;
+	private int say(Minecraft mc, String text) {
+		if (mc != null && mc.player != null) {
+			mc.player.sendSystemMessage(Component.literal("§b[VeylorSky Miner] §f" + text));
 		}
-
-		releaseMovementKeys(mc);
-		if (Math.abs(player.getY() - targetFootY) <= 0.65 && player.onGround()) {
-			phase = MacroPhase.VERIFYING_LAYER;
-			verifyLayerTicks = Math.max(4, cfg.minerStepDelayTicks * 2);
-		} else if (player.getY() < targetFootY - 1.5) {
-			pause(mc, "Unerwartetes Fallen beim Ebenenwechsel (Ziel Fuß-Y=" + fmtCoord(targetFootY) + ")");
-		} else {
-			statusMessage = "Senke auf Ebene " + (progress.currentLayer + 1) + " (Abbau Y=" + targetMiningY
-				+ ", Fuß Y=" + fmtCoord(targetFootY) + ")...";
-		}
+		VeylorSkyMod.LOGGER.info("[Miner] {}", text);
+		return 1;
 	}
 
-	private void tickVerifyingLayer(Minecraft mc, LocalPlayer player, ClientLevel level, ModConfig cfg) {
-		releaseMovementKeepShift(mc);
-		if (verifyLayerTicks > 0) {
-			verifyLayerTicks--;
-			return;
+	private String buildActiveSummary() {
+		if (pit == null) {
+			return "Aus";
 		}
-
-		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
-		int expectedMiningY = progress.currentLayerY - dropBlocks;
-		double expectedFootY = progress.currentFootY - dropBlocks;
-		BlockPos feet = player.blockPosition();
-		if (!hasSolidSupport(level, feet.below())) {
-			pause(mc, "Kein sicherer Boden unter neuer Ebene (Fuß Y=" + fmtCoord(expectedFootY) + ")");
-			return;
-		}
-		if (Math.abs(player.getY() - expectedFootY) > 0.75) {
-			pause(mc, "Spieler-Fußhöhe stimmt nach Ebenenwechsel nicht (Ist Y=" + fmtCoord(player.getY())
-				+ ", erwartet Y=" + fmtCoord(expectedFootY) + ")");
-			return;
-		}
-		if (currentBounds != null && !currentBounds.contains(player.getX(), player.getZ(), cfg.minerSafeBoundsMargin)) {
-			pause(mc, "Spieler außerhalb der Miner-Feldgrenzen nach Ebenenwechsel");
-			return;
-		}
-
-		progress.currentLayer++;
-		progress.currentLayerY = expectedMiningY;
-		progress.currentFootY = expectedFootY;
-		progress.layerDropBlocks = dropBlocks;
-		progress.completedCells.clear();
-		progress.currentCellIndex = 0;
-		progress.currentRing = currentRoute.get(0).ring();
-		progress.lastSafeX = player.getX();
-		progress.lastSafeY = player.getY();
-		progress.lastSafeZ = player.getZ();
-		progressStore.save(progress);
-
-		lastCellTrackedIndex = -1;
-		lastCellRemainingBlocks = -1;
-		ticksWithoutBreak = 0;
-		moveStuckTicks = 0;
-		// Wieder sauber zum festen Start-Mittelpunkt (X/Z unverändert) auf der neuen Ebene fahren!
-		phase = MacroPhase.MOVING_TO_START;
-		stepCooldownTicks = cfg.minerStepDelayTicks;
-		statusMessage = "Ebene " + progress.currentLayer + " bereit (Abbau Y=" + expectedMiningY
-			+ ", Fuß Y=" + fmtCoord(expectedFootY) + ") — fahre zu Startpunkt";
-		sendFeedback(mc, "§b[VeylorSky Miner] §aNeue Ebene §f" + progress.currentLayer
-			+ " §7(Abbau Y=" + expectedMiningY + ", Fuß Y=" + fmtCoord(expectedFootY) + ") gestartet.");
+		return pit.getWidthX() + " × " + pit.getLengthZ()
+			+ " • " + pit.progress()
+			+ " • Untergrenze Y=" + pit.bottom
+			+ " • " + targets + " Ziele";
 	}
 
-	private int findFirstIncompleteLoadedCell(ClientLevel level, int y) {
-		for (int i = 0; i < currentRoute.size(); i++) {
-			MinerCell cell = currentRoute.get(i);
-			for (int[] xz : cell.blockCoordsXZ()) {
-				BlockPos pos = new BlockPos(xz[0], y, xz[1]);
-				if (level.isLoaded(pos) && isBreakableBlock(level, pos)) {
-					return i;
+	private Tile block(int x, int y, int z) {
+		if (level == null || y < level.getMinY() || y > level.getMaxY()) {
+			return Tile.OTHER;
+		}
+		var state = level.getBlockState(pos.set(x, y, z));
+		if (state.isAir()) {
+			return Tile.AIR;
+		}
+		Block b = state.getBlock();
+		if (b == Blocks.BEDROCK) {
+			return Tile.WALL;
+		}
+		if (b == Blocks.DEEPSLATE_BRICKS) {
+			return Tile.ENTRY;
+		}
+		if (b == Blocks.DEEPSLATE || b == Blocks.COBBLED_DEEPSLATE || b == Blocks.TUFF
+			|| b == Blocks.STONE || b == Blocks.COBBLESTONE) {
+			return Tile.ROCK;
+		}
+		return ORES.contains(b) ? Tile.ORE : Tile.OTHER;
+	}
+
+	private boolean loaded() {
+		if (level == null || pit == null) {
+			return false;
+		}
+		for (int x = (pit.left - 1) >> 4; x <= (pit.right + 1) >> 4; x++) {
+			for (int z = (pit.near - 1) >> 4; z <= (pit.far + 1) >> 4; z++) {
+				if (!level.hasChunk(x, z)) {
+					return false;
 				}
 			}
 		}
-		return -1;
+		return true;
 	}
 
-	private void markCellComplete(Minecraft mc, LocalPlayer player, int cellIndex, ModConfig cfg) {
-		progress.completedCells.add(cellIndex);
-		progress.currentCellIndex = cellIndex + 1;
-		progress.lastSafeX = player.getX();
-		progress.lastSafeY = player.getY();
-		progress.lastSafeZ = player.getZ();
-		lastCellTrackedIndex = -1;
-		lastCellRemainingBlocks = -1;
-		ticksWithoutBreak = 0;
-		stepCooldownTicks = cfg.minerStepDelayTicks;
-		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
-		progressStore.save(progress);
-	}
-
-	private void advanceIndexToNextIncomplete() {
-		if (progress == null || currentRoute.isEmpty()) {
-			return;
+	private String problem() {
+		if (player == null) {
+			return "Kein Spieler vorhanden.";
 		}
-		while (progress.currentCellIndex < currentRoute.size()
-			&& progress.completedCells.contains(progress.currentCellIndex)) {
-			progress.currentCellIndex++;
+		if (!player.isAlive() || player.isSpectator() || player.isPassenger()
+			|| player.getAbilities().flying || player.isInWater() || player.isInLava()) {
+			return "Zum Abbauen auf trockenem Boden stehen.";
 		}
-	}
-
-	private void moveSafelyTowardWaypoint(Minecraft mc, LocalPlayer player, ClientLevel level, double tx, double tz, String label) {
-		float[] angles = computeYawPitch(player.getX(), player.getEyeY(), player.getZ(), tx, player.getEyeY() - 0.1, tz);
-		smoothLookToward(player, angles[0], angles[1], TURN_ALIGN_TOLERANCE_DEG);
-
-		double angleDiff = Math.abs(wrapDegrees(angles[0] - player.getYRot()));
-		boolean goForward = angleDiff <= 45.0;
-		setMacroKey(mc.options.keyUp, goForward, KeySlot.UP);
-		setMacroKey(mc.options.keyDown, false, KeySlot.DOWN);
-		setMacroKey(mc.options.keyLeft, false, KeySlot.LEFT);
-		setMacroKey(mc.options.keyRight, false, KeySlot.RIGHT);
-
-		double rad = Math.toRadians(player.getYRot());
-		double aheadX = player.getX() - Math.sin(rad) * 0.75;
-		double aheadZ = player.getZ() + Math.cos(rad) * 0.75;
-		boolean aheadSupported = hasSolidSupport(level, BlockPos.containing(aheadX, player.getY() - 0.5, aheadZ));
-		setMacroKey(mc.options.keyShift, !aheadSupported, KeySlot.SHIFT);
-
-		double movedSqr = (player.getX() - lastMoveCheckX) * (player.getX() - lastMoveCheckX)
-			+ (player.getZ() - lastMoveCheckZ) * (player.getZ() - lastMoveCheckZ);
-		if (movedSqr < 0.002) {
-			moveStuckTicks++;
-			if (moveStuckTicks >= MOVE_STUCK_LIMIT_TICKS) {
-				pause(mc, label + " nicht sicher erreichbar (Spieler steckt fest)");
-			}
-		} else {
-			moveStuckTicks = 0;
-			lastMoveCheckX = player.getX();
-			lastMoveCheckZ = player.getZ();
+		ItemStack stack = player.getMainHandItem();
+		if (stack.isEmpty() || !stack.typeHolder().is(ItemTags.PICKAXES)) {
+			return "Nimm deine 3×3-Spitzhacke in die Haupthand.";
 		}
-	}
-
-	private boolean detectManualIntervention(Minecraft mc, LocalPlayer player) {
-		if (isPhysicallyDown(mc.options.keyJump) || InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) {
-			return true;
-		}
-		if (!macroHoldingDown && isPhysicallyDown(mc.options.keyDown)) return true;
-		if (!macroHoldingLeft && isPhysicallyDown(mc.options.keyLeft)) return true;
-		if (!macroHoldingRight && isPhysicallyDown(mc.options.keyRight)) return true;
-		if (!macroHoldingUp && isPhysicallyDown(mc.options.keyUp)) return true;
-
-		if (commandedLookActive) {
-			float dYaw = Math.abs(wrapDegrees(player.getYRot() - lastCommandedYaw));
-			float dPitch = Math.abs(player.getXRot() - lastCommandedPitch);
-			if (dYaw > MANUAL_LOOK_INTERRUPT_DEG || dPitch > MANUAL_LOOK_INTERRUPT_DEG) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean isPhysicallyDown(KeyMapping mapping) {
-		if (mapping == null || mapping.isUnbound()) {
-			return false;
-		}
-		InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
-		if (key.getType() != InputConstants.Type.KEYBOARD) {
-			return false;
-		}
-		return InputConstants.isKeyDown(key.getValue());
-	}
-
-	/**
-	 * Wählt zuerst exakt den festen Mittelpunktblock {@code (centerX, miningY, centerZ)} aus.
-	 * Verbleiben danach noch Restblöcke in derselben 3×3-Fläche, werden sie deterministisch
-	 * vom festen Spieler-Standpunkt aus nachgebaut.
-	 */
-	private BlockPos selectTargetBlockFromCenter(ClientLevel level, MinerCell cell, int y) {
-		BlockPos center = new BlockPos(cell.centerX(), y, cell.centerZ());
-		if (isBreakableBlock(level, center)) {
-			return center;
-		}
-		for (int[] xz : cell.blockCoordsXZ()) {
-			BlockPos pos = new BlockPos(xz[0], y, xz[1]);
-			if (isBreakableBlock(level, pos)) {
-				return pos;
-			}
+		if (stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= 10) {
+			return "Nur noch 10 oder weniger Haltbarkeit.";
 		}
 		return null;
 	}
 
-	private int countBreakableBlocksInCell(ClientLevel level, MinerCell cell, int y) {
-		int count = 0;
-		for (int[] xz : cell.blockCoordsXZ()) {
-			if (isBreakableBlock(level, new BlockPos(xz[0], y, xz[1]))) {
-				count++;
+	private void release(Minecraft mc) {
+		if (mc != null && mc.options != null) {
+			if (keys.forward) {
+				mc.options.keyUp.setDown(false);
+			}
+			if (keys.attack) {
+				mc.options.keyAttack.setDown(false);
 			}
 		}
-		return count;
+		keys.clear();
 	}
 
-	private static boolean isBreakableBlock(ClientLevel level, BlockPos pos) {
-		BlockState state = level.getBlockState(pos);
-		if (state.isAir() || state.liquid() || state.canBeReplaced()) {
-			return false;
+	private void resetAction() {
+		action = null;
+		aligned = false;
+		age = 0;
+		aim.reset();
+	}
+
+	private int stopInternal(Minecraft mc, String reason, MinerStatus nextStatus) {
+		release(mc);
+		boolean recapture = keys.detached();
+		keys.stop();
+		if (recapture && mc != null && mc.isWindowActive() && mc.gui != null
+			&& mc.gui.screen() == null && mc.gui.overlay() == null && mc.mouseHandler != null) {
+			mc.mouseHandler.grabMouse();
 		}
-		return state.getDestroySpeed(level, pos) >= 0.0f;
-	}
-
-	private static boolean isSafeLandingColumn(ClientLevel level, BlockPos feet, BlockPos ground) {
-		BlockState feetState = level.getBlockState(feet);
-		BlockState headState = level.getBlockState(feet.above());
-		if ((!feetState.isAir() && !feetState.canBeReplaced()) || feetState.liquid()) {
-			return false;
+		followThrough = null;
+		resetAction();
+		pit = null;
+		returning = null;
+		cleared = false;
+		pausedByMenu = false;
+		outsideTicks = returnTicks = 0;
+		player = null;
+		level = null;
+		status = nextStatus;
+		statusMessage = reason != null ? reason : "Bereit";
+		if (reason != null) {
+			say(mc, reason);
 		}
-		if ((!headState.isAir() && !headState.canBeReplaced()) || headState.liquid()) {
-			return false;
+		return 1;
+	}
+
+	private double entranceHeight(int x, int z, int surface) {
+		if (level == null || !level.hasChunk(x >> 4, z >> 4)) {
+			return Double.NaN;
 		}
-		return hasSolidSupport(level, ground);
-	}
-
-	private static boolean hasSolidSupport(ClientLevel level, BlockPos pos) {
-		BlockState state = level.getBlockState(pos);
-		return !state.isAir() && !state.liquid() && !state.canBeReplaced();
-	}
-
-	private boolean smoothLookToward(LocalPlayer player, float targetYaw, float targetPitch, float toleranceDeg) {
-		float dYaw = wrapDegrees(targetYaw - player.getYRot());
-		float dPitch = targetPitch - player.getXRot();
-		float stepYaw = Math.max(-MAX_TURN_STEP_DEG, Math.min(MAX_TURN_STEP_DEG, dYaw));
-		float stepPitch = Math.max(-MAX_TURN_STEP_DEG, Math.min(MAX_TURN_STEP_DEG, dPitch));
-		player.setYRot(player.getYRot() + stepYaw);
-		player.setXRot(Math.max(-90.0f, Math.min(90.0f, player.getXRot() + stepPitch)));
-		return Math.abs(dYaw) <= toleranceDeg && Math.abs(dPitch) <= toleranceDeg;
-	}
-
-	private static float[] computeYawPitch(double sx, double sy, double sz, double tx, double ty, double tz) {
-		double dx = tx - sx;
-		double dy = ty - sy;
-		double dz = tz - sz;
-		double horiz = Math.sqrt(dx * dx + dz * dz);
-		float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-		float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.max(0.0001, horiz)));
-		return new float[]{yaw, pitch};
-	}
-
-	private static float wrapDegrees(float deg) {
-		float d = deg % 360.0f;
-		if (d >= 180.0f) d -= 360.0f;
-		if (d < -180.0f) d += 360.0f;
-		return d;
-	}
-
-	private enum KeySlot {
-		UP, DOWN, LEFT, RIGHT, SHIFT, ATTACK
-	}
-
-	private void setMacroKey(KeyMapping key, boolean down, KeySlot slot) {
-		if (key != null) {
-			key.setDown(down);
+		for (int h = surface - 2; h <= surface + 3; h++) {
+			var state = level.getBlockState(pos.set(x, h, z));
+			if (state.isAir() || !state.getFluidState().isEmpty()) {
+				continue;
+			}
+			Block block = state.getBlock();
+			if (block == Blocks.MAGMA_BLOCK || block == Blocks.CACTUS || block == Blocks.CAMPFIRE
+				|| block == Blocks.SOUL_CAMPFIRE) {
+				continue;
+			}
+			double top;
+			if (state.isCollisionShapeFullBlock(level, pos)) {
+				top = h + 1;
+			} else if (block instanceof SlabBlock || block instanceof StairBlock) {
+				top = h + state.getCollisionShape(level, pos).max(Direction.Axis.Y);
+			} else {
+				continue;
+			}
+			if (entranceAir(x, h + 1, z) && entranceAir(x, h + 2, z)) {
+				return top;
+			}
 		}
-		switch (slot) {
-			case UP -> macroHoldingUp = down;
-			case DOWN -> macroHoldingDown = down;
-			case LEFT -> macroHoldingLeft = down;
-			case RIGHT -> macroHoldingRight = down;
-			case SHIFT -> macroHoldingShift = down;
-			case ATTACK -> macroHoldingAttack = down;
-		}
+		return Double.NaN;
 	}
 
-	private void releaseMovementKeys(Minecraft mc) {
-		if (mc == null || mc.options == null) {
+	private boolean entranceAir(int x, int y, int z) {
+		var state = level.getBlockState(pos.set(x, y, z));
+		return state.getFluidState().isEmpty() && state.getCollisionShape(level, pos).isEmpty()
+			&& state.getBlock() != Blocks.FIRE && state.getBlock() != Blocks.SOUL_FIRE;
+	}
+
+	private void returnFromEntrance(Minecraft mc) {
+		if (++returnTicks > 1800) {
+			stopInternal(mc, returning.confirmed()
+				? "Mine gefüllt, aber Rückweg blockiert. Auf der Erzfläche neu starten."
+				: "Keine gefüllte Erzfläche erkannt. Auf der Erzfläche neu starten.",
+				MinerStatus.STOPPED);
 			return;
 		}
-		setMacroKey(mc.options.keyUp, false, KeySlot.UP);
-		setMacroKey(mc.options.keyDown, false, KeySlot.DOWN);
-		setMacroKey(mc.options.keyLeft, false, KeySlot.LEFT);
-		setMacroKey(mc.options.keyRight, false, KeySlot.RIGHT);
-	}
-
-	private void releaseMovementKeepShift(Minecraft mc) {
-		releaseMovementKeys(mc);
-		if (mc != null && mc.options != null) {
-			setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
-			setMacroKey(mc.options.keyShift, true, KeySlot.SHIFT);
-		}
-	}
-
-	private void releaseAllKeys(Minecraft mc) {
-		if (mc == null || mc.options == null) {
-			macroHoldingUp = macroHoldingDown = macroHoldingLeft = macroHoldingRight = macroHoldingShift = macroHoldingAttack = false;
+		if (!player.onGround() || !loaded()) {
+			resetAction();
 			return;
 		}
-		releaseMovementKeys(mc);
-		setMacroKey(mc.options.keyShift, false, KeySlot.SHIFT);
-		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
+		int x = player.getBlockX();
+		int z = player.getBlockZ();
+		double y = player.getY();
+		if (action == null) {
+			if (player.getDeltaMovement().horizontalDistanceSqr() > .0016) {
+				return;
+			}
+			boolean alreadyConfirmed = returning.confirmed();
+			ResetRoute.Step step = returning.next(x, y, z);
+			if (!alreadyConfirmed && returning.confirmed()) {
+				statusMessage = "Mine ist wieder gefüllt — prüfe Rückweg.";
+				say(mc, statusMessage);
+			}
+			switch (step.mode()) {
+				case WAIT -> {
+					statusMessage = returning.confirmed()
+						? "Mine gefüllt — prüfe sicheren Rückweg..."
+						: "Warte nach Reset auf gefüllte Erzfläche...";
+					return;
+				}
+				case STOP -> {
+					stopInternal(mc, "Eingang liegt zu weit von der bisherigen Mine entfernt.", MinerStatus.STOPPED);
+					return;
+				}
+				case RESUME -> {
+					pit = step.pit();
+					returning = null;
+					cleared = false;
+					age = idle = targets = settle = checkChunks = steps = outsideTicks = 0;
+					resetAction();
+					status = MinerStatus.ACTIVE;
+					statusMessage = "Wieder in der Mine — starte Bahnen von oben.";
+					say(mc, statusMessage);
+					return;
+				}
+				case WALK -> action = new Action(Mode.WALK, step.x(), player.getBlockY(), step.z(), null);
+			}
+		}
+		if (++age > 80) {
+			stopInternal(mc, "Rückweg blockiert. Bitte Position prüfen.", MinerStatus.STOPPED);
+			return;
+		}
+		double dx = action.x() + .5 - player.getX();
+		double dz = action.z() + .5 - player.getZ();
+		if (dx * dx + dz * dz < .105 || Math.abs(action.x() - x) + Math.abs(action.z() - z) > 1
+			|| !returning.safeStep(action.x(), y, action.z())) {
+			resetAction();
+			return;
+		}
+		if (look(dx, 0, dz)) {
+			keys.forward = true;
+			mc.options.keyUp.setDown(true);
+		}
+		statusMessage = "Mine gefüllt — laufe zurück zur Erzfläche.";
 	}
 
-	private void resetRuntimeCounters(Minecraft mc) {
-		stepCooldownTicks = 0;
-		verifyLayerTicks = 0;
-		ticksWithoutBreak = 0;
-		lastCellRemainingBlocks = -1;
-		lastCellTrackedIndex = -1;
-		currentTargetBlock = null;
-		moveStuckTicks = 0;
-		hasLastTickState = false;
-		commandedLookActive = false;
-		if (mc != null && mc.player != null) {
-			lastMoveCheckX = mc.player.getX();
-			lastMoveCheckZ = mc.player.getZ();
+	private boolean look(double dx, double dy, double dz) {
+		oldYaw = player.getYRot();
+		oldPitch = player.getXRot();
+		double horizontal = Math.hypot(dx, dz);
+		boolean vertical = horizontal < .22 && Math.abs(dy) > 1;
+		float yaw = vertical ? oldYaw : (float) Math.toDegrees(Math.atan2(-dx, dz));
+		float pitch = (float) -Math.toDegrees(Math.atan2(dy, vertical ? 0 : horizontal));
+		if (action != null && action.mode() == Mode.WALK) {
+			pitch = Math.clamp(oldPitch, -10f, 10f);
+		}
+		boolean ready = aim.step(oldYaw, oldPitch, yaw, pitch);
+		player.setYRot(aim.yaw);
+		player.setXRot(aim.pitch);
+		rotated = true;
+		return ready;
+	}
+
+	private void walk(Minecraft mc) {
+		double dx = action.x() + .5 - player.getX();
+		double dz = action.z() + .5 - player.getZ();
+		if (!pit.walkable(action.x(), action.y(), action.z()) || player.getBlockY() != action.y()) {
+			resetAction();
+			return;
+		}
+		if (dx * dx + dz * dz < .105) {
+			steps++;
+			resetAction();
+			return;
+		}
+		if (!look(dx, 0, dz)) {
+			return;
+		}
+		mc.options.keyUp.setDown(true);
+		keys.forward = true;
+	}
+
+	private void advanceAfterHit(Minecraft mc) {
+		if (followThrough == null) {
+			return;
+		}
+		Face f = followThrough.face();
+		double yaw = Math.toRadians(player.getYRot());
+		double heading = Math.sin(yaw) * f.dx - Math.cos(yaw) * f.dz;
+		if (heading < .97 || !pit.canAdvance(followThrough, player.getX(), player.getBlockY(), player.getZ())) {
+			followThrough = null;
+			return;
+		}
+		keys.forward = true;
+		mc.options.keyUp.setDown(true);
+	}
+
+	private void mine(Minecraft mc) {
+		int x = action.x();
+		int y = action.y();
+		int z = action.z();
+		Face face = action.face();
+		if (block(x, y, z) == Tile.AIR) {
+			targets++;
+			idle = steps = 0;
+			followThrough = aligned ? action : null;
+			advanceAfterHit(mc);
+			settle = 2;
+			resetAction();
+			return;
+		}
+		if (pit.footprint(x, y, z, face) < 0 || (y < player.getBlockY() && !pit.walkableAfterDrop(x, y, z))) {
+			resetAction();
+			return;
+		}
+		if (!look(x + .5 + .5 * face.dx - player.getX(), y + .5 + .5 * face.dy - player.getEyeY(),
+			z + .5 + .5 * face.dz - player.getZ())) {
+			return;
+		}
+		if (!aligned) {
+			aligned = true;
+			return;
+		}
+		HitResult hit = player.raycastHitResult(1f, player);
+		if (!(hit instanceof BlockHitResult b) || hit.getType() != HitResult.Type.BLOCK
+			|| !b.getBlockPos().equals(pos.set(x, y, z)) || !b.getDirection().name().equals(face.name())) {
+			if (age > 40) {
+				resetAction();
+			}
+			return;
+		}
+		keys.strike(pit, action, player.getX(), player.getBlockY(), player.getZ());
+		mc.options.keyAttack.setDown(true);
+		if (keys.forward) {
+			mc.options.keyUp.setDown(true);
 		}
 	}
 
-	private static String currentServerTag() {
-		String addr = VeylorServerDetector.getInstance().getCurrentServerAddress();
-		return addr == null ? "" : addr;
-	}
+	// --- Getter für GUI, HUD & Befehle ---
 
-	private static String fmtCoord(double v) {
-		if (Math.abs(v - Math.rint(v)) < 0.001) {
-			return String.valueOf((long) Math.rint(v));
-		}
-		return String.format(Locale.GERMANY, "%.1f", v);
-	}
-
-	private static void sendFeedback(Minecraft mc, String message) {
-		if (mc != null && mc.player != null) {
-			mc.player.sendOverlayMessage(Component.literal(message));
-		}
-		VeylorSkyMod.LOGGER.info(message.replaceAll("§[0-9a-fA-Fk-oK-OrR]", ""));
-	}
-
-	// --- Getter für GUI & HUD ---
-
-	public synchronized MacroStatus getStatus() {
+	public synchronized MinerStatus getStatus() {
 		return status;
 	}
 
-	public synchronized MacroPhase getPhase() {
-		return phase;
+	public synchronized boolean isRunning() {
+		return pit != null;
+	}
+
+	public synchronized boolean isPausedByMenu() {
+		return pausedByMenu;
+	}
+
+	public synchronized boolean isWaitingForReset() {
+		return returning != null;
+	}
+
+	public synchronized boolean isCleared() {
+		return cleared;
+	}
+
+	public synchronized boolean isCursorDetached() {
+		return keys.detached();
 	}
 
 	public synchronized String getStatusMessage() {
 		return statusMessage;
 	}
 
-	public synchronized int getCurrentLayer() {
-		return progress != null ? progress.currentLayer : 1;
-	}
-
-	public synchronized int getCurrentLayerY() {
-		return progress != null ? progress.currentLayerY : ConfigManager.getInstance().getConfig().minerMiningY;
-	}
-
-	public synchronized double getCurrentFootY() {
-		return progress != null ? progress.currentFootY : ConfigManager.getInstance().getConfig().minerStartY;
-	}
-
-	public synchronized int getCompletedCellsCount() {
-		return progress != null ? progress.getCompletedCount() : 0;
-	}
-
-	public synchronized int getTotalCellsPerLayer() {
-		if (progress != null && progress.totalCellsPerLayer > 0) {
-			return progress.totalCellsPerLayer;
+	public synchronized String getPitDimensionsLabel() {
+		if (pit == null) {
+			return "Automatisch (3×3 – 96×96)";
 		}
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		if (MinerSpiralRoute.isValidConfiguration(cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize)) {
-			return (cfg.minerFieldWidth / cfg.minerCellSize) * (cfg.minerFieldLength / cfg.minerCellSize);
-		}
-		return 0;
+		return pit.getWidthX() + " × " + pit.getLengthZ();
 	}
 
-	public synchronized double getProgressPercent() {
-		int total = getTotalCellsPerLayer();
-		if (total <= 0) {
-			return 0.0;
-		}
-		return Math.min(100.0, (getCompletedCellsCount() * 100.0) / total);
-	}
-
-	public synchronized int getNextCellDisplayNumber() {
-		int total = getTotalCellsPerLayer();
-		if (progress == null || total <= 0) {
-			return 1;
-		}
-		return Math.min(total, progress.currentCellIndex + 1);
-	}
-
-	public synchronized String getCurrentCenterLabel() {
-		List<MinerCell> route = activeOrPlannedRoute();
-		if (route.isEmpty()) {
+	public synchronized String getLaneProgressLabel() {
+		if (pit == null) {
 			return "-";
 		}
-		int idx = progress != null ? Math.min(route.size() - 1, progress.currentCellIndex) : 0;
-		MinerCell c = route.get(idx);
-		return "(" + c.centerX() + ", " + c.centerZ() + ")";
-	}
-
-	public synchronized String getNextCenterLabel() {
-		List<MinerCell> route = activeOrPlannedRoute();
-		if (route.isEmpty()) {
-			return "-";
+		if (returning != null) {
+			return returning.confirmed() ? "Rückweg" : "Warte auf Reset";
 		}
-		int nextIdx = progress != null ? progress.currentCellIndex + 1 : 1;
-		if (nextIdx >= route.size()) {
-			return "Ebene -" + getLayerDropBlocks();
+		if (cleared) {
+			return "Leer";
 		}
-		MinerCell c = route.get(nextIdx);
-		return "(" + c.centerX() + ", " + c.centerZ() + ")";
+		return pit.progress();
 	}
 
-	public synchronized String getNextCellCoordsLabel() {
-		return getNextCenterLabel();
-	}
-
-	public synchronized int getCurrentRingNumber() {
-		List<MinerCell> route = activeOrPlannedRoute();
-		if (!route.isEmpty() && progress != null && progress.currentCellIndex < route.size()) {
-			return route.get(progress.currentCellIndex).ring() + 1;
+	public synchronized String getBottomYLabel() {
+		if (pit == null) {
+			int d = ConfigManager.getInstance().getConfig().minerManualDepth;
+			return d > 0 ? ("Manuell (-" + d + ")") : "Auto (Bedrock)";
 		}
-		if (progress != null) {
-			return progress.currentRing + 1;
+		return "Y=" + pit.bottom;
+	}
+
+	public synchronized int getTargetsMined() {
+		return targets;
+	}
+
+	public synchronized String getCurrentActionLabel() {
+		if (pit == null) {
+			return "Bereit";
 		}
-		return 1;
-	}
-
-	public synchronized int getTotalRings() {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		if (!MinerSpiralRoute.isValidConfiguration(cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize)) {
-			return 1;
+		if (returning != null) {
+			return returning.confirmed() ? "Zurück zur Mine" : "Warte auf Füllung";
 		}
-		int cols = cfg.minerFieldWidth / cfg.minerCellSize;
-		int rows = cfg.minerFieldLength / cfg.minerCellSize;
-		return Math.max(1, (Math.min(cols, rows) + 1) / 2);
-	}
-
-	public synchronized String getCurrentMovementLabel() {
-		return switch (phase) {
-			case MOVING_TO_START -> "Zum Startpunkt";
-			case ALIGNING_DIRECTION -> "90° Links";
-			case DESCENDING_LAYER -> "Ebene -" + getLayerDropBlocks();
-			case VERIFYING_LAYER -> "Prüfe Ebene";
-			default -> {
-				List<MinerCell> route = activeOrPlannedRoute();
-				if (progress != null && !route.isEmpty() && progress.currentCellIndex < route.size()) {
-					yield route.get(progress.currentCellIndex).turnKind().displayName;
-				}
-				yield "Bereit";
-			}
-		};
-	}
-
-	public synchronized String getCurrentHeadingLabel() {
-		List<MinerCell> route = activeOrPlannedRoute();
-		if (progress != null && !route.isEmpty() && progress.currentCellIndex < route.size()) {
-			return route.get(progress.currentCellIndex).heading().displayName;
+		if (cleared) {
+			return "Warte auf Reset";
 		}
-		return MinerFieldOrientation.fromNameOrDefault(ConfigManager.getInstance().getConfig().minerOrientation).displayName;
-	}
-
-	public synchronized String getNextActionLabel() {
-		return switch (phase) {
-			case MOVING_TO_START -> "Startpunkt anfahren";
-			case ALIGNING_DIRECTION -> "90° Links";
-			case MINING_CELL -> ConfigManager.getInstance().getConfig().minerCellSize + "×"
-				+ ConfigManager.getInstance().getConfig().minerCellSize + "-Abbau";
-			case MOVING_TO_CELL -> "Mittelpunkt anfahren";
-			case DESCENDING_LAYER -> "Ebene -" + getLayerDropBlocks();
-			case VERIFYING_LAYER -> "Neue Ebene prüfen";
-			case IDLE -> status == MacroStatus.PAUSED ? "Pausiert" : "Startbereit";
-		};
-	}
-
-	public synchronized String getStartPointLabel() {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		return "(" + fmtCoord(cfg.minerStartX) + ", " + fmtCoord(cfg.minerStartY) + ", " + fmtCoord(cfg.minerStartZ)
-			+ ") • Abbau Y=" + cfg.minerMiningY;
-	}
-
-	public synchronized String getLiveCoordsLabel() {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.player != null) {
-			return "X: " + fmtCoord(mc.player.getX())
-				+ " | Y: " + fmtCoord(mc.player.getY())
-				+ " | Z: " + fmtCoord(mc.player.getZ());
+		if (action == null) {
+			return "Plane nächsten Schritt";
 		}
-		if (progress != null) {
-			return "X: " + fmtCoord(progress.lastSafeX)
-				+ " | Y: " + fmtCoord(progress.lastSafeY)
-				+ " | Z: " + fmtCoord(progress.lastSafeZ);
-		}
-		return "X: – | Y: – | Z: –";
-	}
-
-	public synchronized String getFieldBoundsLabel() {
-		ModConfig cfg = ConfigManager.getInstance().getConfig();
-		FieldBounds b = MinerSpiralRoute.computeFieldBounds(
-			cfg.minerOriginX, cfg.minerOriginZ, cfg.minerFieldWidth, cfg.minerFieldLength
-		);
-		return "X: " + b.minX() + "–" + b.maxX() + " | Z: " + b.minZ() + "–" + b.maxZ();
-	}
-
-	public synchronized int getLayerDropBlocks() {
-		return Math.max(1, ConfigManager.getInstance().getConfig().minerLayerDropBlocks);
-	}
-
-	public synchronized boolean hasSavedProgress() {
-		return progress != null && progress.getCompletedCount() > 0;
-	}
-
-	public synchronized BlockPos getCurrentTargetBlock() {
-		return currentTargetBlock;
-	}
-
-	private List<MinerCell> activeOrPlannedRoute() {
-		if (!currentRoute.isEmpty()) {
-			return currentRoute;
-		}
-		try {
-			return MinerRoutePlan.createFromConfig(ConfigManager.getInstance().getConfig()).getCells();
-		} catch (Exception e) {
-			return List.of();
-		}
+		return action.mode() == Mode.WALK ? "Laufe" : "3×3-Abbau (" + action.x() + ", " + action.y() + ", " + action.z() + ")";
 	}
 }

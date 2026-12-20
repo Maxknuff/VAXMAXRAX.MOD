@@ -177,7 +177,6 @@ public final class LiveGameDataTracker {
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
-		MinerMacroController.getInstance().onClientTick(mc);
 		HomePetAutoEquipManager.getInstance().onClientTick(mc, petScanner);
 		tickCounter++;
 		if (scoreboardDirty || tickCounter % 5 == 0) {
@@ -402,10 +401,12 @@ public final class LiveGameDataTracker {
 			return;
 		}
 
-		// Spieler-Chat-Nachrichten dürfen keine Server-Events (Slayer, Profit, Dungeon) fälschlich auslösen
+		// Spieler-Chat-Nachrichten dürfen keine Server-Events (Slayer, Profit, Dungeon, Mine-Reset) fälschlich auslösen
 		if (isPlayerChat) {
 			return;
 		}
+
+		MinerMacroController.getInstance().onSystemMessage(message.getString());
 
 		ChatMessageParser.ParsedChatEvent event = ChatMessageParser.parse(clean);
 		switch (event.type()) {

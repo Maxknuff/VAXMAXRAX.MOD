@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.1.0] - 2026-12-20
+
+### Komplett ersetzt — GrubenMiner 1.3.1 statt altem Miner-Makro
+- **Altes Miner-Makro vollständig entfernt:** `MinerFieldOrientation`, `MinerSpiralRoute`, `MinerRoutePlan`, `MinerMacroState` und `MinerSpiralAndStateTest` wurden sauber ersetzt (keine weiteren Workarounds auf Basis der alten Bewegungslogik).
+- **Quellcode-Vergleich (`MineHilfe 2.0.0` vs. `GrubenMiner 1.3.1`):**
+  - `MineHilfe 2.0.0` enthält Inventar-/Chat-Automatik (`/trash`, `/sellall confirm`, `/mine geode`) ohne Mining-/Bewegungslogik.
+  - **`GrubenMiner 1.3.1` (`de.grubenminer`)** wurde als funktionierende Mining-Grundlage ausgewählt, sicherheitsgeprüft und sauber auf Minecraft 26.3 / Fabric / `VeylorSky` portiert (`com.veylorsky.miner.Pit`, `Aim`, `MiningInput`, `ResetRoute`, `MinerStatus` + `com.veylorsky.client.miner.MinerMacroController`).
+- **Neue Mixin-Integration ohne Konflikte:**
+  - `MinecraftMixin` ergänzt (`pauseIfInactive` & `handleKeybinds` für sicheren Hintergrundbetrieb & freie Maus während des Abbaus — gespeicherte Spieloptionen bleiben unverändert).
+  - Bestehende `MouseHandlerMixin` erweitert um `grabMouse`/`onButton`/`onScroll` bei freigegebener Miner-Maus (kompatibel mit `MouseLockManager`).
+- **Lifecycle, Befehle, GUI, HUD & Keybinds:**
+  - Exakte Trennung in `START_CLIENT_TICK` (Bewegung/Abbau vor `handleKeybinds`) und `END_CLIENT_TICK` (`yRotO`/`xRotO`-Interpolation) in `VeylorSkyClient`.
+  - System-Chat-Anbindung für Veylors Mine-Reset-Meldung (`ᴍɪɴᴇ ❘ Du wurdest zum Eingang gebracht, damit die Mine sicher aufgefüllt werden kann.`).
+  - Neue Befehle: `/vs miner start [Tiefe]`, `/vs miner stop`, `/vs miner status`, `/vs miner cursor`; neuer unbelegter Keybind `key.veylorsky.miner_cursor`.
+  - Überarbeitetes `Miner Macro`-Tab und `MinerMacroHudWidget`.
+- **Tests:** Alle 15 Simulations-Szenarien aus GrubenMiners `PitTest` nach JUnit 5 portiert (`GrubenMinerPitTest`).
+- **Sicherheit:** `zips/` in `.gitignore` ergänzt, sodass keine Referenz-ZIPs oder Fremdprojektdateien ins Repository oder Release gelangen.
+
 ## [1.0.6] - 2026-12-20
 
 ### Behoben & Überarbeitet

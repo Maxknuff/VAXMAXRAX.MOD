@@ -131,49 +131,31 @@ public final class VeylorCommands {
 				.then(ClientCommands.literal("start").executes(ctx -> {
 					MinerMacroController.getInstance().start(Minecraft.getInstance());
 					return 1;
-				}))
-				.then(ClientCommands.literal("pause").executes(ctx -> {
-					MinerMacroController.getInstance().pause(Minecraft.getInstance(), "Manuell pausiert (/vs miner pause)");
+				}).then(ClientCommands.argument("tiefe", IntegerArgumentType.integer(1, 128)).executes(ctx -> {
+					int depth = IntegerArgumentType.getInteger(ctx, "tiefe");
+					MinerMacroController.getInstance().start(Minecraft.getInstance(), depth);
 					return 1;
-				}))
-				.then(ClientCommands.literal("resume").executes(ctx -> {
-					MinerMacroController.getInstance().resume(Minecraft.getInstance());
-					return 1;
-				}))
+				})))
 				.then(ClientCommands.literal("stop").executes(ctx -> {
-					MinerMacroController.getInstance().emergencyStop(Minecraft.getInstance(), "Manuell beendet (/vs miner stop)");
+					MinerMacroController.getInstance().stop(Minecraft.getInstance(), "Gestoppt (/vs miner stop).");
 					return 1;
 				}))
-				.then(ClientCommands.literal("defaults").executes(ctx -> {
-					MinerMacroController.getInstance().resetToVeylorDefaults(Minecraft.getInstance());
+				.then(ClientCommands.literal("stopp").executes(ctx -> {
+					MinerMacroController.getInstance().stop(Minecraft.getInstance(), "Gestoppt (/vs miner stopp).");
 					return 1;
 				}))
-				.then(ClientCommands.literal("startpos")
-					.then(ClientCommands.argument("x", IntegerArgumentType.integer())
-						.then(ClientCommands.argument("footY", IntegerArgumentType.integer())
-							.then(ClientCommands.argument("z", IntegerArgumentType.integer())
-								.then(ClientCommands.argument("miningY", IntegerArgumentType.integer()).executes(ctx -> {
-									double sx = IntegerArgumentType.getInteger(ctx, "x") + 0.5;
-									double sy = IntegerArgumentType.getInteger(ctx, "footY");
-									double sz = IntegerArgumentType.getInteger(ctx, "z") + 0.5;
-									int my = IntegerArgumentType.getInteger(ctx, "miningY");
-									MinerMacroController.getInstance().setStartPositionManual(Minecraft.getInstance(), sx, sy, sz, my, null);
-									return 1;
-								}))))))
-				.then(ClientCommands.literal("reset").executes(ctx -> {
-					MinerMacroController.getInstance().resetProgress(Minecraft.getInstance());
+				.then(ClientCommands.literal("cursor").executes(ctx -> {
+					MinerMacroController.getInstance().toggleCursor(Minecraft.getInstance());
 					return 1;
 				}))
 				.then(ClientCommands.literal("status").executes(ctx -> {
 					MinerMacroController ctrl = MinerMacroController.getInstance();
 					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky Miner] §fStatus: §e" + ctrl.getStatus().displayName
-						+ " §7(" + ctrl.getPhase().displayName + ")"
-						+ " §7| Ebene: §b" + ctrl.getCurrentLayer()
-						+ " §7(Abbau Y=" + ctrl.getCurrentLayerY() + ", Fuß Y=" + (int) Math.rint(ctrl.getCurrentFootY()) + ")"
-						+ " §7| Mitte: §f" + ctrl.getCurrentCenterLabel() + " → " + ctrl.getNextCenterLabel()
-						+ " §7| Richtung: §f" + ctrl.getCurrentHeadingLabel()
-						+ " §7| Bereiche: §a" + ctrl.getCompletedCellsCount() + " / " + ctrl.getTotalCellsPerLayer()
-						+ " §7(" + String.format(java.util.Locale.GERMANY, "%.1f %%", ctrl.getProgressPercent()) + ")"));
+						+ " §7| Grube: §b" + ctrl.getPitDimensionsLabel()
+						+ " §7| Fortschritt: §f" + ctrl.getLaneProgressLabel()
+						+ " §7| Untergrenze: §b" + ctrl.getBottomYLabel()
+						+ " §7| Ziele: §a" + ctrl.getTargetsMined()
+						+ " §7| Maus: §f" + (ctrl.isCursorDetached() ? "Frei" : "Gebunden")));
 					return 1;
 				})))
 			.then(ClientCommands.literal("dungeon")

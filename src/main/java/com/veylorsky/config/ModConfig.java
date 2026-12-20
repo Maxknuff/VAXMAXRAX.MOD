@@ -53,17 +53,21 @@ public final class ModConfig {
 	public boolean autoEquipEnderdragonOnHome = true;
 	public String homeAutoEquipPetName = "Enderdrache";
 
-	// Automatisches Miner-Makro (Standard: Veylor 45x45 Feld X=1536..1580, Z=0..44 in 3x3 Bereichen)
+	// Automatisches Miner-Makro — Feste Startposition (Spieler-Fußhöhe & Abbauhöhe strikt getrennt)
 	public boolean minerMacroEnabled = true;
+	public double minerStartX = 1537.5;
+	public double minerStartY = 85.0; // Spieler-Fußhöhe (Ebene 1)
+	public double minerStartZ = 1.5;
+	public int minerMiningY = 84;     // Erste abzubauende Blockhöhe (Ebene 1)
+	public String minerOrientation = "SOUTH";
+
+	// Fest definiertes Miner-Feld (Standard: Veylor X=1536..1580, Z=0..44, inklusive Grenzen)
 	public int minerFieldWidth = 45;
 	public int minerFieldLength = 45;
 	public int minerCellSize = 3;
 	public int minerLayerDropBlocks = 3;
-	public boolean minerStartSet = false;
 	public int minerOriginX = 1536;
-	public int minerOriginY = 0;
 	public int minerOriginZ = 0;
-	public String minerOrientation = "SOUTH";
 	public int minerStepDelayTicks = 2;
 	public int minerMineTimeoutTicks = 120;
 	public boolean minerAutoDescend = true;
@@ -160,6 +164,15 @@ public final class ModConfig {
 		}
 		if (minerOrientation == null || minerOrientation.isBlank()) {
 			minerOrientation = "SOUTH";
+		}
+		if (!Double.isFinite(minerStartX)) {
+			minerStartX = 1537.5;
+		}
+		if (!Double.isFinite(minerStartY)) {
+			minerStartY = 85.0;
+		}
+		if (!Double.isFinite(minerStartZ)) {
+			minerStartZ = 1.5;
 		}
 		minerLayerDropBlocks = Math.max(1, Math.min(9, minerLayerDropBlocks));
 		minerStepDelayTicks = Math.max(0, Math.min(20, minerStepDelayTicks));

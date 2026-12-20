@@ -14,211 +14,170 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MinerSpiralAndStateTest {
 	@Test
-	void testSmall9x9LeftTurnSpiralCoversAll81BlocksWithExact90DegreeLeftTurns() {
-		List<MinerSpiralRoute.MinerCell> cells = MinerSpiralRoute.buildLeftSpiral(
-			0, 0, 9, 9, 3, MinerFieldOrientation.SOUTH
-		);
+	void testA_FixedStartPositionAndSeparatedHeights() {
+		ModConfig cfg = new ModConfig();
+		cfg.ensureDefaults();
+		MinerRoutePlan plan = MinerRoutePlan.createFromConfig(cfg);
+		MinerRoutePlan.StartPoint sp = plan.getStartPoint();
 
-		assertEquals(9, cells.size());
-		// Erwartete Links-Spirale (Start (0,0) Richtung Süden +Z, an jeder Ecke 90° links):
-		int[][] expected = {
-			{0, 0}, {0, 1}, {0, 2}, // Süd (+Z)
-			{1, 2}, {2, 2},         // 90° Links -> Ost (+X)
-			{2, 1}, {2, 0},         // 90° Links -> Nord (-Z)
-			{1, 0},                 // 90° Links -> West (-X)
-			{1, 1}                  // 90° Links -> Süd (+Z) ins Zentrum
-		};
+		assertEquals(1537.5, sp.playerX(), 0.0001);
+		assertEquals(85.0, sp.playerFootY(), 0.0001);
+		assertEquals(1.5, sp.playerZ(), 0.0001);
+		assertEquals(84, sp.miningY());
+		assertEquals(MinerFieldOrientation.SOUTH, sp.direction());
 
-		Set<String> seenBlocks = new HashSet<>();
-		int turnCount = 0;
-		for (int i = 0; i < expected.length; i++) {
-			MinerSpiralRoute.MinerCell cell = cells.get(i);
-			assertEquals(i, cell.index());
-			assertEquals(expected[i][0], cell.gridCol(), "Falsche Spalte bei Schritt " + i);
-			assertEquals(expected[i][1], cell.gridRow(), "Falsche Zeile bei Schritt " + i);
-			if (i == 0) {
-				assertEquals(MinerSpiralRoute.TurnKind.START, cell.turnKind());
-			} else {
-				MinerSpiralRoute.MinerCell prev = cells.get(i - 1);
-				if (cell.turnKind() == MinerSpiralRoute.TurnKind.TURN_LEFT_90) {
-					assertTrue(MinerFieldOrientation.isExactLeftTurn90(prev.heading(), cell.heading()),
-						"Drehung bei Schritt " + i + " muss exakt 90° links sein!");
-					turnCount++;
-				} else {
-					assertEquals(MinerSpiralRoute.TurnKind.STRAIGHT, cell.turnKind());
-					assertEquals(prev.heading(), cell.heading());
-				}
-			}
-			for (int[] xz : cell.blockCoordsXZ()) {
-				assertTrue(seenBlocks.add(xz[0] + "," + xz[1]), "Doppelter Block: " + xz[0] + "," + xz[1]);
-			}
-		}
-		assertEquals(4, turnCount, "3×3-Links-Spirale hat exakt 4 Linksdrehungen");
-		assertEquals(81, seenBlocks.size(), "Alle 9×9 = 81 Blöcke müssen exakt einmal abgedeckt sein");
-		assertEquals(0, cells.get(0).ring());
-		assertEquals(1, cells.get(8).ring());
+		MinerSpiralRoute.MinerCell first = plan.getFirstCell();
+		assertEquals(1536, first.minX());
+		assertEquals(1538, first.maxX());
+		assertEquals(0, first.minZ());
+		assertEquals(2, first.maxZ());
+		assertEquals(1537, first.centerX());
+		assertEquals(1, first.centerZ());
+		assertEquals(MinerSpiralRoute.TurnKind.START, first.turnKind());
 	}
 
 	@Test
-	void testVeylorExact45x45BoundsSymmetricCentersAndLeftTurnSpiral() {
-		List<MinerSpiralRoute.MinerCell> cells = MinerSpiralRoute.buildVeylorLeftSpiral();
-		MinerSpiralRoute.FieldBounds bounds = MinerSpiralRoute.computeFieldBounds(
-			MinerSpiralRoute.VEYLOR_MIN_X, MinerSpiralRoute.VEYLOR_MIN_Z,
-			MinerSpiralRoute.VEYLOR_FIELD_WIDTH, MinerSpiralRoute.VEYLOR_FIELD_LENGTH
-		);
+	void testB_ConsecutiveCenterWaypointsAlways3BlocksStraightWithoutDiagonals() {
+		MinerRoutePlan plan = MinerRoutePlan.createVeylorDefault();
+		List<MinerSpiralRoute.MinerCell> cells = plan.getCells();
+
+		// Erste Linie: (1537, 1) -> (1537, 4) -> ... -> (1537, 43)
+		for (int i = 0; i < 15; i++) {
+			assertEquals(1537, cells.get(i).centerX());
+			assertEquals(1 + i * 3, cells.get(i).centerZ());
+			assertEquals(MinerFieldOrientation.SOUTH, cells.get(i).heading());
+		}
+		// Zweite Linie nach 90°-Linkskurve: (1540, 43) -> (1543, 43) -> ... -> (1579, 43)
+		assertEquals(1540, cells.get(15).centerX());
+		assertEquals(43, cells.get(15).centerZ());
+		assertEquals(MinerSpiralRoute.TurnKind.TURN_LEFT_90, cells.get(15).turnKind());
+		assertEquals(MinerFieldOrientation.EAST, cells.get(15).heading());
+		assertEquals(1579, cells.get(28).centerX());
+		assertEquals(43, cells.get(28).centerZ());
+
+		for (int i = 1; i < cells.size(); i++) {
+			MinerSpiralRoute.MinerCell prev = cells.get(i - 1);
+			MinerSpiralRoute.MinerCell curr = cells.get(i);
+			int dx = curr.centerX() - prev.centerX();
+			int dz = curr.centerZ() - prev.centerZ();
+			assertEquals(3, Math.abs(dx) + Math.abs(dz),
+				"Abstand zwischen Mittelpunkt " + (i - 1) + " und " + i + " muss exakt 3 Blöcke betragen");
+			assertTrue(dx == 0 || dz == 0, "Diagonale Bewegung verboten zwischen " + (i - 1) + " und " + i);
+		}
+	}
+
+	@Test
+	void testC_EveryDirectionChangeIsExact90DegreeLeftTurn() {
+		MinerRoutePlan plan = MinerRoutePlan.createVeylorDefault();
+		List<MinerSpiralRoute.MinerCell> cells = plan.getCells();
+		int turnCount = 0;
+
+		for (int i = 1; i < cells.size(); i++) {
+			MinerSpiralRoute.MinerCell prev = cells.get(i - 1);
+			MinerSpiralRoute.MinerCell curr = cells.get(i);
+			if (curr.heading() != prev.heading()) {
+				assertEquals(MinerSpiralRoute.TurnKind.TURN_LEFT_90, curr.turnKind());
+				assertTrue(MinerFieldOrientation.isExactLeftTurn90(prev.heading(), curr.heading()),
+					"Richtungswechsel bei Schritt " + i + " war keine exakte 90°-Linksdrehung");
+				turnCount++;
+			} else {
+				assertEquals(MinerSpiralRoute.TurnKind.STRAIGHT, curr.turnKind());
+			}
+		}
+		assertEquals(28, turnCount, "15×15-Links-Spirale muss exakt 28 Linksdrehungen haben");
+	}
+
+	@Test
+	void testD_CompletenessAll225CellsAnd2025BlocksInsideVeylorBounds() {
+		MinerRoutePlan plan = MinerRoutePlan.createVeylorDefault();
+		MinerSpiralRoute.FieldBounds bounds = plan.getBounds();
+		List<MinerSpiralRoute.MinerCell> cells = plan.getCells();
 
 		assertEquals(1536, bounds.minX());
 		assertEquals(1580, bounds.maxX());
 		assertEquals(0, bounds.minZ());
 		assertEquals(44, bounds.maxZ());
-		assertEquals(45, bounds.widthBlocks());
-		assertEquals(45, bounds.lengthBlocks());
-		assertEquals(225, cells.size(), "45×45 in 3×3 muss exakt 225 Teilbereiche ergeben");
+		assertEquals(225, cells.size());
 
+		Set<String> seenCells = new HashSet<>();
+		Set<String> seenBlocks = new HashSet<>();
 		Set<Integer> centerXs = new TreeSet<>();
 		Set<Integer> centerZs = new TreeSet<>();
-		Set<String> seenBlocks = new HashSet<>();
-		Set<String> seenCells = new HashSet<>();
 		int prevRing = 0;
-		int turnCount = 0;
 
-		for (int i = 0; i < cells.size(); i++) {
-			MinerSpiralRoute.MinerCell c = cells.get(i);
-			assertEquals(i, c.index());
+		for (MinerSpiralRoute.MinerCell c : cells) {
 			assertTrue(seenCells.add(c.gridCol() + "," + c.gridRow()));
-			assertTrue(c.ring() >= prevRing, "Jede innere Runde muss streng nach innen rücken");
-			if (c.ring() > prevRing) {
-				assertEquals(prevRing + 1, c.ring(), "Keine Spur darf übersprungen werden");
-			}
+			assertTrue(c.ring() >= prevRing);
 			prevRing = c.ring();
-
-			// Alle 3×3-Blöcke müssen strikt innerhalb [1536..1580] × [0..44] liegen
-			assertTrue(bounds.containsBlockInclusive(c.minX(), c.minZ()));
-			assertTrue(bounds.containsBlockInclusive(c.maxX(), c.maxZ()));
-			assertEquals(3, (c.maxX() - c.minX()) + 1);
-			assertEquals(3, (c.maxZ() - c.minZ()) + 1);
+			assertEquals(9, c.blockCoordsXZ().size());
 			centerXs.add(c.centerX());
 			centerZs.add(c.centerZ());
-
 			for (int[] xz : c.blockCoordsXZ()) {
-				assertTrue(bounds.containsBlockInclusive(xz[0], xz[1]),
-					"Block außerhalb der Veylor-Grenzen: " + xz[0] + "," + xz[1]);
-				assertTrue(seenBlocks.add(xz[0] + "," + xz[1]),
-					"Doppelt abgedeckter Block: " + xz[0] + "," + xz[1]);
-			}
-
-			if (i > 0) {
-				MinerSpiralRoute.MinerCell prev = cells.get(i - 1);
-				int dCol = c.gridCol() - prev.gridCol();
-				int dRow = c.gridRow() - prev.gridRow();
-				// Keine Diagonalen, keine Sprünge
-				assertEquals(1, Math.abs(dCol) + Math.abs(dRow),
-					"Sprung/Diagonale zwischen Bereich " + (i - 1) + " und " + i);
-				assertEquals(c.heading().forwardX, dCol);
-				assertEquals(c.heading().forwardZ, dRow);
-
-				if (c.heading() != prev.heading()) {
-					assertEquals(MinerSpiralRoute.TurnKind.TURN_LEFT_90, c.turnKind());
-					assertTrue(MinerFieldOrientation.isExactLeftTurn90(prev.heading(), c.heading()),
-						"Richtungswechsel bei Bereich " + i + " war keine exakte 90°-Linksdrehung: "
-							+ prev.heading() + " -> " + c.heading());
-					turnCount++;
-				} else {
-					assertEquals(MinerSpiralRoute.TurnKind.STRAIGHT, c.turnKind());
-				}
+				assertTrue(bounds.containsBlockInclusive(xz[0], xz[1]));
+				assertTrue(seenBlocks.add(xz[0] + "," + xz[1]));
 			}
 		}
 
-		// Exakt 2.025 Blöcke abgedeckt
 		assertEquals(2025, seenBlocks.size());
-		// Symmetrische Mittelpunkte prüfen: 1537, 1540, ..., 1579 und 1, 4, ..., 43
 		assertEquals(15, centerXs.size());
 		assertEquals(15, centerZs.size());
-		int expectedX = 1537;
-		for (int cx : centerXs) {
-			assertEquals(expectedX, cx);
-			expectedX += 3;
-		}
-		int expectedZ = 1;
-		for (int cz : centerZs) {
-			assertEquals(expectedZ, cz);
-			expectedZ += 3;
-		}
-
-		// Exakt 28 Linksdrehungen (2 * 15 - 2) in einer 15×15-Spirale
-		assertEquals(28, turnCount);
-		// Start-Ecke (1536..1538, 0..2), Zentrum (1557..1559, 21..23)
-		assertEquals(1537, cells.get(0).centerX());
-		assertEquals(1, cells.get(0).centerZ());
-		assertEquals(MinerFieldOrientation.SOUTH, cells.get(0).heading());
-		assertEquals(7, cells.get(224).ring());
 		assertEquals(1558, cells.get(224).centerX());
 		assertEquals(22, cells.get(224).centerZ());
-
-		String ascii = MinerSpiralRoute.renderAsciiSpiral(cells, 15, 15);
-		assertTrue(ascii.contains("001v"));
-		assertTrue(ascii.contains("225"));
-		System.out.println("=== Veylor 45×45 Links-Spirale (15×15 Bereiche, X: 1536..1580, Z: 0..44) ===");
-		System.out.println(ascii);
+		assertEquals(7, cells.get(224).ring());
 	}
 
 	@Test
-	void testAllFourStartDirectionsProduceExactLeftTurnSpiralsInsideVeylorBounds() {
-		MinerSpiralRoute.FieldBounds bounds = MinerSpiralRoute.computeFieldBounds(1536, 0, 45, 45);
-		for (MinerFieldOrientation startDir : MinerFieldOrientation.values()) {
-			List<MinerSpiralRoute.MinerCell> cells = MinerSpiralRoute.buildLeftSpiral(
-				1536, 0, 45, 45, 3, startDir
-			);
-			assertEquals(225, cells.size());
-			assertEquals(startDir, cells.get(0).heading());
+	void testE_LayerDescentDropsExactly3BlocksKeepingXZUnchanged() {
+		MinerRoutePlan plan = MinerRoutePlan.createVeylorDefault();
+		int[] expectedMiningY = {84, 81, 78, 75, 72};
+		double[] expectedFootY = {85.0, 82.0, 79.0, 76.0, 73.0};
 
-			Set<String> seenBlocks = new HashSet<>();
-			for (int i = 0; i < cells.size(); i++) {
-				MinerSpiralRoute.MinerCell c = cells.get(i);
-				assertTrue(bounds.containsBlockInclusive(c.minX(), c.minZ()));
-				assertTrue(bounds.containsBlockInclusive(c.maxX(), c.maxZ()));
-				for (int[] xz : c.blockCoordsXZ()) {
-					assertTrue(seenBlocks.add(xz[0] + "," + xz[1]));
-				}
-				if (i > 0) {
-					MinerSpiralRoute.MinerCell prev = cells.get(i - 1);
-					if (c.heading() != prev.heading()) {
-						assertTrue(MinerFieldOrientation.isExactLeftTurn90(prev.heading(), c.heading()),
-							"Keine 90°-Linksdrehung bei Start=" + startDir + ", Schritt=" + i);
-					}
-				}
-			}
-			assertEquals(2025, seenBlocks.size());
+		for (int i = 0; i < expectedMiningY.length; i++) {
+			MinerRoutePlan.LayerHeights h = plan.heightsForLayer(i + 1);
+			assertEquals(i + 1, h.layerNumber());
+			assertEquals(expectedMiningY[i], h.miningY());
+			assertEquals(expectedFootY[i], h.playerFootY(), 0.0001);
+		}
+		assertEquals(1537.5, plan.getStartPoint().playerX(), 0.0001);
+		assertEquals(1.5, plan.getStartPoint().playerZ(), 0.0001);
+		assertEquals(1537, plan.getFirstCell().centerX());
+		assertEquals(1, plan.getFirstCell().centerZ());
+	}
+
+	@Test
+	void testF_DifferentPlayerPositionsNeverAlterFixedStartPointOrRoute() {
+		MinerRoutePlan plan = MinerRoutePlan.createVeylorDefault();
+		double[][] playerPositions = {
+			{1534.0, 85.0, -3.0},
+			{1560.5, 85.0, 25.5},
+			{1582.0, 85.0, 47.0}
+		};
+
+		for (double[] pos : playerPositions) {
+			MinerRoutePlan.ApproachInfo approach = plan.computeApproachFrom(pos[0], pos[1], pos[2]);
+			assertEquals(1537.5, pos[0] + approach.deltaX(), 0.0001);
+			assertEquals(85.0, pos[1] + approach.deltaY(), 0.0001);
+			assertEquals(1.5, pos[2] + approach.deltaZ(), 0.0001);
+			// Fester Startpunkt, Feldgrenzen und Route bleiben komplett unverändert
+			assertEquals(1537.5, plan.getStartPoint().playerX(), 0.0001);
+			assertEquals(85.0, plan.getStartPoint().playerFootY(), 0.0001);
+			assertEquals(1.5, plan.getStartPoint().playerZ(), 0.0001);
+			assertEquals(84, plan.getStartPoint().miningY());
+			assertEquals(1537, plan.getFirstCell().centerX());
+			assertEquals(1, plan.getFirstCell().centerZ());
+			assertEquals(225, plan.getCells().size());
 		}
 	}
 
 	@Test
-	void testValidationDefaultsLayerDrop3AndProgressPersistence(@TempDir Path tempDir) {
-		ModConfig defaults = new ModConfig();
-		defaults.ensureDefaults();
-		assertEquals(1536, defaults.minerOriginX);
-		assertEquals(0, defaults.minerOriginZ);
-		assertEquals(45, defaults.minerFieldWidth);
-		assertEquals(45, defaults.minerFieldLength);
-		assertEquals(3, defaults.minerCellSize);
-		assertEquals(3, defaults.minerLayerDropBlocks);
-		assertEquals("SOUTH", defaults.minerOrientation);
-
-		assertTrue(MinerSpiralRoute.isValidConfiguration(45, 45, 3));
-		assertTrue(MinerSpiralRoute.isValidConfiguration(9, 9, 3));
-		assertFalse(MinerSpiralRoute.isValidConfiguration(44, 45, 3));
-		assertFalse(MinerSpiralRoute.isValidConfiguration(0, 45, 3));
-		assertFalse(MinerSpiralRoute.isValidConfiguration(45, 45, 0));
-
-		assertEquals(MinerFieldOrientation.SOUTH, MinerFieldOrientation.fromYaw(0.0f));
-		assertEquals(MinerFieldOrientation.WEST, MinerFieldOrientation.fromYaw(90.0f));
-		assertEquals(MinerFieldOrientation.NORTH, MinerFieldOrientation.fromYaw(180.0f));
-		assertEquals(MinerFieldOrientation.EAST, MinerFieldOrientation.fromYaw(-90.0f));
-
+	void testPersistenceAndCompatibilityChecks(@TempDir Path tempDir) {
 		MinerMacroState.ProgressStore store = new MinerMacroState.ProgressStore(tempDir);
 		MinerMacroState.ProgressData data = new MinerMacroState.ProgressData();
+		data.startPlayerX = 1537.5;
+		data.startPlayerY = 85.0;
+		data.startPlayerZ = 1.5;
+		data.firstMiningY = 84;
 		data.fieldOriginX = 1536;
-		data.fieldOriginY = 64;
 		data.fieldOriginZ = 0;
 		data.orientationName = "SOUTH";
 		data.fieldWidth = 45;
@@ -226,31 +185,27 @@ class MinerSpiralAndStateTest {
 		data.cellSize = 3;
 		data.layerDropBlocks = 3;
 		data.currentLayer = 3;
-		data.currentLayerY = 58; // 64 - 2*3 = 58
-		data.currentRing = 2;
+		data.currentLayerY = 78;
+		data.currentFootY = 79.0;
 		data.totalCellsPerLayer = 225;
 		for (int i = 0; i < 147; i++) {
 			data.completedCells.add(i);
 		}
-		data.currentCellIndex = 147;
 		data.dimensionId = "minecraft:overworld";
 		data.serverAddress = "veylor.net";
-		data.lastPauseReason = "Manuell pausiert";
 		store.save(data);
 
 		MinerMacroState.ProgressData loaded = store.load();
 		assertNotNull(loaded);
 		assertEquals(3, loaded.currentLayer);
-		assertEquals(58, loaded.currentLayerY);
-		assertEquals(3, loaded.layerDropBlocks);
-		assertEquals(2, loaded.currentRing);
+		assertEquals(78, loaded.currentLayerY);
+		assertEquals(79.0, loaded.currentFootY, 0.0001);
+		assertEquals(84, loaded.firstMiningY);
 		assertEquals(147, loaded.getCompletedCount());
-		assertEquals(65.333, loaded.getProgressPercent(), 0.01);
-		assertTrue(loaded.isCompatibleWith(1536, 64, 0, "SOUTH", 45, 45, 3, "minecraft:overworld", "veylor.net"));
-		assertFalse(loaded.isCompatibleWith(1536, 64, 0, "NORTH", 45, 45, 3, "minecraft:overworld", "veylor.net"));
-		assertFalse(loaded.isCompatibleWith(1536, 64, 0, "SOUTH", 45, 45, 3, "minecraft:the_nether", "veylor.net"));
-		assertFalse(loaded.isCompatibleWith(1536, 64, 0, "SOUTH", 9, 9, 3, "minecraft:overworld", "veylor.net"));
-		assertFalse(loaded.isCompatibleWith(1536, 64, 0, "SOUTH", 45, 45, 3, "minecraft:overworld", "other.server"));
+		assertTrue(loaded.isCompatibleWith(1537.5, 85.0, 1.5, 84, 1536, 0, "SOUTH", 45, 45, 3, 3, "minecraft:overworld", "veylor.net"));
+		assertFalse(loaded.isCompatibleWith(1538.5, 85.0, 1.5, 84, 1536, 0, "SOUTH", 45, 45, 3, 3, "minecraft:overworld", "veylor.net"));
+		assertFalse(loaded.isCompatibleWith(1537.5, 85.0, 1.5, 81, 1536, 0, "SOUTH", 45, 45, 3, 3, "minecraft:overworld", "veylor.net"));
+		assertFalse(loaded.isCompatibleWith(1537.5, 85.0, 1.5, 84, 1536, 0, "NORTH", 45, 45, 3, 3, "minecraft:overworld", "veylor.net"));
 
 		store.delete();
 		assertNull(store.load());

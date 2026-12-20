@@ -75,13 +75,13 @@ public final class MinerMacroHudWidget implements HudWidget {
 		g.text(font, font.plainSubstrByWidth(moveLine, getBaseWidth() - 16), 8, 40, UiTheme.TEXT_SECONDARY, false);
 
 		String nextLine = previewMode && status == MacroStatus.IDLE
-			? "Aktion: 3×3-Abbau • ΔY=-" + ctrl.getLayerDropBlocks()
-			: ("Weiter: " + ctrl.getNextActionLabel() + " • " + ctrl.getNextCellCoordsLabel());
+			? "Start: " + ctrl.getStartPointLabel()
+			: ("Aktuell: " + ctrl.getCurrentCenterLabel() + " → " + ctrl.getNextCenterLabel());
 		g.text(font, font.plainSubstrByWidth(nextLine, getBaseWidth() - 16), 8, 52, UiTheme.TEXT_SECONDARY, false);
 
 		String coordLine = previewMode && status == MacroStatus.IDLE
 			? ctrl.getFieldBoundsLabel()
-			: ctrl.getLiveCoordsLabel();
+			: ("Abbau Y=" + ctrl.getCurrentLayerY() + " | Fuß Y=" + (int) Math.rint(ctrl.getCurrentFootY()) + " • " + ctrl.getCurrentHeadingLabel());
 		g.text(font, font.plainSubstrByWidth(coordLine, getBaseWidth() - 16), 8, 64, UiTheme.TEXT_MUTED, false);
 	}
 }

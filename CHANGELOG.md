@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.6] - 2026-12-20
+
+### Behoben & Überarbeitet
+- **Feste Startposition & getrennte Höhen (`MinerRoutePlan`, `ModConfig`, `MinerMacroState`):**
+  - Spieler-Startpunkt (**`X=1537,5`**, **Fußhöhe `Y=85`**, **`Z=1,5`**, Richtung **Süden `+Z`**) und erste Abbauhöhe (**`Y=84`**) sind strikt getrennt gespeichert.
+  - Entfernt jede automatische Übernahme der aktuellen Spielerposition als Feldursprung — die Spielerposition dient ausschließlich zur Anfahrtsberechnung und Sicherheitsprüfung.
+- **Neue Phasen `MOVING_TO_START` & `ALIGNING_DIRECTION` (`MinerMacroController`):**
+  - Fährt beim Start (und nach jedem Ebenenwechsel) zuerst immer den festen Startpunkt `(1537,5 / Fuß-Y / 1,5)` an, prüft Höhe und Boden und richtet die Blickrichtung exakt aus.
+  - Läuft strikt entlang gerader Linien im exakten **3-Block-Abstand** über feste Mittelpunkt-Wegpunkte (`(1537,1) → (1537,4) → … → (1537,43) → 90° Links → (1540,43) → …`), ohne jemals einzelnen Blöcken innerhalb einer 3×3-Fläche hinterherzulaufen.
+  - Steht beim 3×3-Abbau fest auf dem Mittelpunkt und wechselt nach 225 Bereichen kontrolliert exakt **3 Blöcke tiefer** (`84→81→78→75→72`, Fuß `85→82→79→76→73`), X/Z bleiben unverändert.
+- **GUI, HUD & Befehle (`VeylorConfigScreen`, `MinerMacroHudWidget`, `VeylorCommands`):**
+  - Eigener Bereich **Startposition** mit direkter `-- / - / + / ++`-Eingabe für `Start-X`, `Start-Y (Fußhöhe)`, `Start-Z`, `Abbauhöhe (Block-Y)` und `Veylor-Standard`-Button.
+  - 5 Steuer-Buttons (`Start | Pause | Fortsetzen | Not-Aus | Reset`), Anzeige von Ebene, Abbau-Y/Fuß-Y, aktuellem & nächstem Mittelpunkt, Richtung, fertigen Bereichen und Fortschritt sowie `/vs miner defaults` und `/vs miner startpos <x> <footY> <z> <miningY>`.
+- **Simulationstests A–F (`MinerSpiralAndStateTest`):** Testet feste Startposition (A), exakten 3-Block-Abstand ohne Diagonalen (B), 28 exakte 90°-Linksdrehungen (C), 225 Bereiche / 2.025 Blöcke (D), `Y-3`-Ebenenwechsel (E) sowie Unveränderlichkeit der Route bei 3 unterschiedlichen Spieler-Startorten (F).
+
 ## [1.0.5] - 2026-12-20
 
 ### Behoben & Überarbeitet

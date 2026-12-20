@@ -174,7 +174,7 @@ Legende:
 
 ---
 
-## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau, Links-Spirale)
+## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau, fester Startpunkt, Links-Spirale)
 
 - **[Bestätigt]** Exakte Feldgrenzen (jeweils inklusive):
   - **X-Bereich:** `1536` bis `1580` (`45` Blöcke)
@@ -182,14 +182,26 @@ Legende:
   - **Erste Ecke:** `(1536, 0)` | **Gegenüberliegende Ecke:** `(1580, 44)`
   - **Gesamtfläche pro Ebene:** `45 × 45 = 2.025` Blöcke
 - **[Bestätigt]** Exakte **3×3-Aufteilung** (`15 × 15 = 225` Teilbereiche pro Ebene, lückenlos und überschneidungsfrei):
-  - **X-Spuren:** `1536–1538`, `1539–1541`, `1542–1544`, …, `1578–1580` (symmetrische Mittelpunkte: `1537, 1540, …, 1579`)
-  - **Z-Spuren:** `0–2`, `3–5`, `6–8`, …, `42–44` (symmetrische Mittelpunkte: `1, 4, …, 43`)
-- **[Bestätigt]** Gewünschte Bewegungsroute: **deterministische Links-Spirale** (gegen den Uhrzeigersinn von oben betrachtet):
-  - Start an Ecke `(1536, 0)` mit Blickrichtung **Süden (`+Z`)**.
-  - Geradlinig entlang jeder Seite, an jedem Ende exakt **90° nach links drehen** (`Süden (+Z)` → `Osten (+X)` → `Norden (-Z)` → `Westen (-X)` → `Süden (+Z)`).
-  - Nach jeder äußeren Runde exakt eine vollständige 3-Block-Spur nach innen (Ringe `0` bis `7`, Ende im Zentrum `(1558, 22)`).
-  - Keine diagonalen Bewegungen, keine ausgelassenen Bereiche, keine Duplikate.
-- **[Bestätigt]** **Ebenenwechsel nach Abschluss aller 225 Bereiche:** Mining kontrolliert stoppen, **3 Blöcke nach unten** (`Y - 3`) wechseln bei unveränderten X-/Z-Grenzen, Position/Boden/Ausrichtung prüfen und dieselbe 45×45-Links-Spirale erneut starten.
+  - **X-Spuren:** `1536–1538`, `1539–1541`, `1542–1544`, …, `1578–1580` (Mittelpunkte: `1537, 1540, …, 1579`, **3 Blöcke Abstand**)
+  - **Z-Spuren:** `0–2`, `3–5`, `6–8`, …, `42–44` (Mittelpunkte: `1, 4, …, 43`, **3 Blöcke Abstand**)
+- **[Bestätigt]** **Fester Startpunkt & getrennte Höhen** (Spielerposition beim Start überschreibt den Feldursprung niemals!):
+  - **Erste 3×3-Fläche:** `X: 1536–1538`, `Z: 0–2`, Zielmittelpunkt **`(1537, 1)`**
+  - **Spieler-Startposition:** **`X = 1537,5`**, **Fußhöhe `Y = 85`**, **`Z = 1,5`**
+  - **Erste Abbauhöhe (Blockhöhe):** **`Y = 84`** (technisch strikt getrennt von der Spieler-Fußhöhe!)
+  - **Startblickrichtung:** **Süden (`+Z`)**
+- **[Bestätigt]** Gewünschte Bewegungsroute: **deterministische Links-Spirale** über feste Mittelpunkt-Wegpunkte im **3-Block-Abstand**:
+  - Erst `MOVING_TO_START` zum festen Startpunkt `(1537,5 / 85 / 1,5)` und Ausrichtung nach Süden (`+Z`).
+  - Erste Linie: `(1537, 1) → (1537, 4) → (1537, 7) → … → (1537, 43)`.
+  - Am Bahnende exakt **90° nach links drehen**: `Süden (+Z)` → `Osten (+X)` → `Norden (-Z)` → `Westen (-X)` → `Süden (+Z)`.
+  - Zweite Linie: `(1540, 43) → (1543, 43) → … → (1579, 43)`.
+  - Nach jeder äußeren Runde eine vollständige 3-Block-Spur nach innen (Ringe `0` bis `7`, Ende im Zentrum `(1558, 22)`).
+  - Keine diagonalen Sprünge, keine ausgelassenen Bereiche, keine Duplikate, keine zufälligen Block-Anfahrten innerhalb einer 3×3-Fläche.
+- **[Bestätigt]** **Ebenenwechsel nach Abschluss aller 225 Bereiche (exakt 3 Blöcke tiefer, X/Z unverändert):**
+  - Ebene 1: Abbauhöhe `Y = 84` | Spieler-Fußhöhe `Y = 85`
+  - Ebene 2: Abbauhöhe `Y = 81` | Spieler-Fußhöhe `Y = 82`
+  - Ebene 3: Abbauhöhe `Y = 78` | Spieler-Fußhöhe `Y = 79`
+  - Ebene 4: Abbauhöhe `Y = 75` | Spieler-Fußhöhe `Y = 76`
+  - Ebene 5: Abbauhöhe `Y = 72` | Spieler-Fußhöhe `Y = 73`
 - **[Bestätigt]** Die Nutzung eines reguläre Eingaben nutzenden Mining-Makros ist laut Nutzer mit der Serverleitung abgesprochen und erlaubt; es dürfen ausschließlich normale Minecraft-Eingaben (keine manipulierten Pakete, keine Anti-Cheat-Umgehung) verwendet werden.
-- **[Vermutung / Offen]** Ob Veylors serverseitiges **3×3-Mining** exakt symmetrisch um den anvisierten Mittelpunkt (`1537, 1540, …` / `1, 4, …`) arbeitet oder eine richtungsabhängige Verschiebung nutzt, konnte ohne Live-Sitzung auf `veylor.net` noch nicht live verifiziert werden. Das Makro prüft deshalb jeden einzelnen Block einer 3×3-Zelle real und baut verbliebene Restblöcke derselben Zelle nach, ohne die Feldgrenzen `1536..1580` × `0..44` zu überschreiten (Bedrock-Schutz).
-- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und unterster Boden des Miner-Bereichs: Vor jedem Ebenenwechsel um `Y - 3` prüft die Mod clientseitig auf freie Kopf-/Fußräume und festen, nicht-flüssigen Untergrund unter der Ziel-Ebene und pausiert sofort bei Luft/Void/Lava oder blockierter Zielposition.
+- **[Vermutung / Offen]** Ob Veylors serverseitiges **3×3-Mining** exakt symmetrisch um den anvisierten Mittelpunkt (`1537, 1540, …` / `1, 4, …`) arbeitet oder eine richtungsabhängige Verschiebung nutzt, konnte ohne Live-Sitzung auf `veylor.net` noch nicht live verifiziert werden. Das Makro steht fest auf dem jeweiligen Mittelpunkt, prüft jeden der 9 Blöcke auf `currentMiningY` real und baut eventuelle Restblöcke derselben 3×3-Zelle vom Mittelpunkt aus nach.
+- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und unterster Boden des Miner-Bereichs: Vor jedem Ebenenwechsel um `Y - 3` prüft die Mod clientseitig auf freie Kopf-/Fußräume und festen, nicht-flüssigen Untergrund unter der Ziel-Fußhöhe und pausiert sofort bei Luft/Void/Lava, Höhenabweichung oder blockierter Zielposition.

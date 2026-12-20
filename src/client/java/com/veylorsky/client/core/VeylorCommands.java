@@ -144,14 +144,22 @@ public final class VeylorCommands {
 					MinerMacroController.getInstance().emergencyStop(Minecraft.getInstance(), "Manuell beendet (/vs miner stop)");
 					return 1;
 				}))
-				.then(ClientCommands.literal("setorigin").executes(ctx -> {
-					MinerMacroController.getInstance().setStartPositionFromPlayer(Minecraft.getInstance());
+				.then(ClientCommands.literal("defaults").executes(ctx -> {
+					MinerMacroController.getInstance().resetToVeylorDefaults(Minecraft.getInstance());
 					return 1;
 				}))
-				.then(ClientCommands.literal("veylor").executes(ctx -> {
-					MinerMacroController.getInstance().applyVeylorPresetFromPlayer(Minecraft.getInstance());
-					return 1;
-				}))
+				.then(ClientCommands.literal("startpos")
+					.then(ClientCommands.argument("x", IntegerArgumentType.integer())
+						.then(ClientCommands.argument("footY", IntegerArgumentType.integer())
+							.then(ClientCommands.argument("z", IntegerArgumentType.integer())
+								.then(ClientCommands.argument("miningY", IntegerArgumentType.integer()).executes(ctx -> {
+									double sx = IntegerArgumentType.getInteger(ctx, "x") + 0.5;
+									double sy = IntegerArgumentType.getInteger(ctx, "footY");
+									double sz = IntegerArgumentType.getInteger(ctx, "z") + 0.5;
+									int my = IntegerArgumentType.getInteger(ctx, "miningY");
+									MinerMacroController.getInstance().setStartPositionManual(Minecraft.getInstance(), sx, sy, sz, my, null);
+									return 1;
+								}))))))
 				.then(ClientCommands.literal("reset").executes(ctx -> {
 					MinerMacroController.getInstance().resetProgress(Minecraft.getInstance());
 					return 1;
@@ -159,13 +167,13 @@ public final class VeylorCommands {
 				.then(ClientCommands.literal("status").executes(ctx -> {
 					MinerMacroController ctrl = MinerMacroController.getInstance();
 					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky Miner] §fStatus: §e" + ctrl.getStatus().displayName
-						+ " §7| " + ctrl.getLiveCoordsLabel()
+						+ " §7(" + ctrl.getPhase().displayName + ")"
 						+ " §7| Ebene: §b" + ctrl.getCurrentLayer()
-						+ " §7| Runde: §b" + ctrl.getCurrentRingNumber() + "/" + ctrl.getTotalRings()
+						+ " §7(Abbau Y=" + ctrl.getCurrentLayerY() + ", Fuß Y=" + (int) Math.rint(ctrl.getCurrentFootY()) + ")"
+						+ " §7| Mitte: §f" + ctrl.getCurrentCenterLabel() + " → " + ctrl.getNextCenterLabel()
+						+ " §7| Richtung: §f" + ctrl.getCurrentHeadingLabel()
 						+ " §7| Bereiche: §a" + ctrl.getCompletedCellsCount() + " / " + ctrl.getTotalCellsPerLayer()
-						+ " §7(" + String.format(java.util.Locale.GERMANY, "%.1f %%", ctrl.getProgressPercent()) + ")"
-						+ " §7| Bewegung: §f" + ctrl.getCurrentMovementLabel() + " (" + ctrl.getCurrentHeadingLabel() + ")"
-						+ " §7| Aktion: §e" + ctrl.getNextActionLabel()));
+						+ " §7(" + String.format(java.util.Locale.GERMANY, "%.1f %%", ctrl.getProgressPercent()) + ")"));
 					return 1;
 				})))
 			.then(ClientCommands.literal("dungeon")

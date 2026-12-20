@@ -35,7 +35,9 @@ public final class MinerMacroState {
 
 	public enum MacroPhase {
 		IDLE("Inaktiv"),
-		MOVING_TO_CELL("Steuere Bereich an"),
+		MOVING_TO_START("Bewege zum Startpunkt"),
+		MOVING_TO_CELL("Steuere Mittelpunkt an"),
+		ALIGNING_DIRECTION("Richte Blickrichtung aus"),
 		MINING_CELL("Baue 3×3-Bereich ab"),
 		DESCENDING_LAYER("Wechsle Ebene nach unten"),
 		VERIFYING_LAYER("Prüfe neue Ebene");
@@ -48,16 +50,20 @@ public final class MinerMacroState {
 	}
 
 	public static final class ProgressData {
-		public int fieldOriginX;
-		public int fieldOriginY;
-		public int fieldOriginZ;
+		public double startPlayerX = MinerRoutePlan.VEYLOR_START_X;
+		public double startPlayerY = MinerRoutePlan.VEYLOR_START_FOOT_Y;
+		public double startPlayerZ = MinerRoutePlan.VEYLOR_START_Z;
+		public int firstMiningY = MinerRoutePlan.VEYLOR_FIRST_MINING_Y;
+		public int fieldOriginX = MinerSpiralRoute.VEYLOR_MIN_X;
+		public int fieldOriginZ = MinerSpiralRoute.VEYLOR_MIN_Z;
 		public String orientationName = MinerFieldOrientation.SOUTH.name();
 		public int fieldWidth = MinerSpiralRoute.VEYLOR_FIELD_WIDTH;
 		public int fieldLength = MinerSpiralRoute.VEYLOR_FIELD_LENGTH;
 		public int cellSize = MinerSpiralRoute.VEYLOR_CELL_SIZE;
 		public int layerDropBlocks = MinerSpiralRoute.VEYLOR_LAYER_DROP_BLOCKS;
 		public int currentLayer = 1;
-		public int currentLayerY = 0;
+		public int currentLayerY = MinerRoutePlan.VEYLOR_FIRST_MINING_Y;
+		public double currentFootY = MinerRoutePlan.VEYLOR_START_FOOT_Y;
 		public int currentCellIndex = 0;
 		public int currentRing = 0;
 		public int totalCellsPerLayer = 225;
@@ -82,20 +88,30 @@ public final class MinerMacroState {
 		}
 
 		public boolean isCompatibleWith(
+			double cfgStartX,
+			double cfgStartY,
+			double cfgStartZ,
+			int cfgMiningY,
 			int originX,
-			int originY,
 			int originZ,
 			String orientName,
 			int width,
 			int length,
 			int cell,
+			int dropBlocks,
 			String currentDimension,
 			String currentServer
 		) {
-			if (fieldOriginX != originX || fieldOriginY != originY || fieldOriginZ != originZ) {
+			if (Math.abs(startPlayerX - cfgStartX) > 0.01
+				|| Math.abs(startPlayerY - cfgStartY) > 0.01
+				|| Math.abs(startPlayerZ - cfgStartZ) > 0.01
+				|| firstMiningY != cfgMiningY) {
 				return false;
 			}
-			if (fieldWidth != width || fieldLength != length || cellSize != cell) {
+			if (fieldOriginX != originX || fieldOriginZ != originZ) {
+				return false;
+			}
+			if (fieldWidth != width || fieldLength != length || cellSize != cell || layerDropBlocks != dropBlocks) {
 				return false;
 			}
 			if (orientationName == null || !orientationName.equalsIgnoreCase(orientName)) {

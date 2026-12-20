@@ -5,6 +5,7 @@ import com.veylorsky.VeylorSkyMod;
 import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorCommands;
 import com.veylorsky.client.hud.HudManager;
+import com.veylorsky.client.miner.MinerMacroController;
 import com.veylorsky.client.qol.ChatEnhancer;
 import com.veylorsky.client.qol.InventoryOverlayManager;
 import com.veylorsky.client.qol.ItemLockManager;
@@ -55,6 +56,8 @@ public final class VeylorSkyClient implements ClientModInitializer {
 	private static KeyMapping mouseLockKey;
 	private static KeyMapping startSessionKey;
 	private static KeyMapping stopSessionKey;
+	private static KeyMapping minerToggleKey;
+	private static KeyMapping minerEmergencyStopKey;
 	private static List<KeyMapping> modKeyMappings = List.of();
 
 	private boolean configKeyWasDown = false;
@@ -100,10 +103,15 @@ public final class VeylorSkyClient implements ClientModInitializer {
 			"key.veylorsky.start_session", InputConstants.Type.KEYBOARD, unbound, KEY_CATEGORY));
 		stopSessionKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 			"key.veylorsky.stop_session", InputConstants.Type.KEYBOARD, unbound, KEY_CATEGORY));
+		minerToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.veylorsky.miner_toggle", InputConstants.Type.KEYBOARD, unbound, KEY_CATEGORY));
+		minerEmergencyStopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.veylorsky.miner_emergency_stop", InputConstants.Type.KEYBOARD, unbound, KEY_CATEGORY));
 
 		modKeyMappings = List.of(
 			openConfigKey, toggleHudKey, openHudEditorKey, openQuickMenuKey,
-			lockItemKey, mouseLockKey, startSessionKey, stopSessionKey
+			lockItemKey, mouseLockKey, startSessionKey, stopSessionKey,
+			minerToggleKey, minerEmergencyStopKey
 		);
 
 		HudManager.getInstance().register();
@@ -245,6 +253,12 @@ public final class VeylorSkyClient implements ClientModInitializer {
 				if (mc.player != null) {
 					mc.player.sendOverlayMessage(Component.literal("§b[VeylorSky] §eSession beendet"));
 				}
+			}
+			while (minerToggleKey.consumeClick()) {
+				MinerMacroController.getInstance().togglePauseOrStart(mc);
+			}
+			while (minerEmergencyStopKey.consumeClick()) {
+				MinerMacroController.getInstance().emergencyStop(mc, "Not-Aus-Hotkey gedrückt");
 			}
 		});
 

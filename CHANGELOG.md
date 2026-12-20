@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.4] - 2026-12-20
+
+### Hinzugefügt
+- **Automatisches Miner-Makro (`MinerSpiralRoute`, `MinerFieldOrientation`, `MinerMacroState`, `MinerMacroController`, `MinerMacroHudWidget`):**
+  - Exakte **quadratische Spiral-Route** von außen nach innen (Standard: `45×45`-Feld in `3×3`-Bereichen = `15×15 = 225` Teilbereiche, jede Zelle & jeder Block exakt einmal ohne Lücken/Duplikate).
+  - Unterstützt alle 4 Ausrichtungen (`NORTH`, `EAST`, `SOUTH`, `WEST`, auch direkt aus Blickrichtung übernehmbar) sowie beliebige gültige Feld-/Abbaugrößen (z. B. `9×9` Testfeld).
+  - **Kontrollierter Ebenenwechsel:** Prüft nach Abschluss aller 225 Bereiche auf festen, nicht-flüssigen Boden und freie Kopf-/Fußpositionen, senkt per Sneak ab und pausiert sofort, falls kein sicherer Untergrund vorhanden ist.
+  - **3×3-Abbau mit normalen Minecraft-Eingaben:** Zielt zuerst auf den Mittelpunkt jedes 3×3-Bereichs (optimal für 3×3-Spitzhacken), arbeitet ggf. verbliebene Restblöcke nach Lag sauber nach — keine manipulierten Pakete, keine Anti-Cheat-Umgehung.
+  - **Eigene Kategorie `Miner Macro` im Mod-Menü + HUD-Widget + `/vs miner ...` + 2 unbelegte Keybinds (Start/Pause & Not-Aus):** Live-Status, Ebene, Bereiche (`done / total`), Prozentwert, nächste Position, Starten / Pausieren / Fortsetzen / Beenden sowie sämtliche Feld- und Sicherheitseinstellungen.
+  - **Sicherheitsüberwachung & Fehlererkennung:** Automatische Pause bei Tod, Disconnect, Menü-Öffnung, Fokusverlust, Server-Lag, unerwartetem Teleport, Feldverlassen, Abbau-Stillstand, fehlendem Untergrund oder manuellem Spieler-Eingriff.
+  - **Fortschrittsspeicherung (`config/veylorsky/miner_progress.json`):** Speichert Ebene, abgeschlossene Bereiche, letzte sichere Position, Dimension und Server; prüft vor jedem Fortsetzen streng die Kompatibilität.
+- **Veylor-Wissensdatenbank (`docs/VEYLOR_SERVER_KNOWLEDGE.md`):** Ergänzt um **Living Minions 3.0**, **Netzwerk-Ränge vs. SkyBlock-Ränge vs. Prestige** (strikte Trennung!) sowie **Miner-Bereich (45×45, 3×3-Abbau)**.
+- **Unit-Tests (`MinerSpiralAndStateTest`):** Verifiziert `9×9`-Testfeld (9 Bereiche, exakte Spirale), vollständiges `45×45`-Feld in allen 4 Ausrichtungen (225 Bereiche, 2.025 Blöcke, Manhattan-Distanz 1), Dimensionsvalidierung und Fortschritts-Persistenz inkl. Kompatibilitätsprüfung.
+
 ## [1.0.3] - 2026-12-18
 
 ### Hinzugefügt

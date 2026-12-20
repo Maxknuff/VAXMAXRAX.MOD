@@ -7,5 +7,7 @@
   "key.veylorsky.lock_item": "Lock / Protect Item",
   "key.veylorsky.mouse_lock": "Toggle Mouse Lock",
   "key.veylorsky.start_session": "Start Session",
-  "key.veylorsky.stop_session": "End Session"
+  "key.veylorsky.stop_session": "End Session",
+  "key.veylorsky.miner_toggle": "Miner Macro Start / Pause",
+  "key.veylorsky.miner_emergency_stop": "Miner Macro Emergency Stop"
 }

@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.veylorsky.client.VeylorSkyClient;
+import com.veylorsky.client.miner.MinerMacroController;
 import com.veylorsky.client.ui.HudEditorScreen;
 import com.veylorsky.client.ui.QuickMenuScreen;
 import com.veylorsky.client.ui.VeylorConfigScreen;
@@ -125,6 +126,40 @@ public final class VeylorCommands {
 					ConfigManager.getInstance().getConfig().islandTargetLevel = target;
 					ConfigManager.getInstance().save();
 					return sendIslandReport(ctx.getSource());
+				})))
+			.then(ClientCommands.literal("miner")
+				.then(ClientCommands.literal("start").executes(ctx -> {
+					MinerMacroController.getInstance().start(Minecraft.getInstance());
+					return 1;
+				}))
+				.then(ClientCommands.literal("pause").executes(ctx -> {
+					MinerMacroController.getInstance().pause(Minecraft.getInstance(), "Manuell pausiert (/vs miner pause)");
+					return 1;
+				}))
+				.then(ClientCommands.literal("resume").executes(ctx -> {
+					MinerMacroController.getInstance().resume(Minecraft.getInstance());
+					return 1;
+				}))
+				.then(ClientCommands.literal("stop").executes(ctx -> {
+					MinerMacroController.getInstance().emergencyStop(Minecraft.getInstance(), "Manuell beendet (/vs miner stop)");
+					return 1;
+				}))
+				.then(ClientCommands.literal("setorigin").executes(ctx -> {
+					MinerMacroController.getInstance().setStartPositionFromPlayer(Minecraft.getInstance());
+					return 1;
+				}))
+				.then(ClientCommands.literal("reset").executes(ctx -> {
+					MinerMacroController.getInstance().resetProgress(Minecraft.getInstance());
+					return 1;
+				}))
+				.then(ClientCommands.literal("status").executes(ctx -> {
+					MinerMacroController ctrl = MinerMacroController.getInstance();
+					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky Miner] §fStatus: §e" + ctrl.getStatus().displayName
+						+ " §7| Ebene: §b" + ctrl.getCurrentLayer()
+						+ " §7| Bereiche: §a" + ctrl.getCompletedCellsCount() + " / " + ctrl.getTotalCellsPerLayer()
+						+ " §7(" + String.format(java.util.Locale.GERMANY, "%.1f %%", ctrl.getProgressPercent()) + ")"
+						+ " §7| " + ctrl.getStatusMessage()));
+					return 1;
 				})))
 			.then(ClientCommands.literal("dungeon")
 				.then(ClientCommands.literal("start").executes(ctx -> {

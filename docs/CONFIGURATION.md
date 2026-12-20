@@ -7,6 +7,7 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 | `config.json` | Hauptkonfiguration (Features, Filter, HUD-Positionen, gesperrte Items) |
 | `price_cache.json` | Lokal erfasste Basar-, AH- und `/itemwert`-Preise |
 | `dungeon_history.json` | Aufgezeichnete Dungeon- & Boss-Arena-Runs |
+| `miner_progress.json` | Gespeicherter Miner-Makro-Fortschritt (Ebene, Bereiche, Kompatibilitätsdaten) |
 | `backups/*.json` | Manuell erstellte Konfigurations-Backups |
 
 ## Wichtige Optionen
@@ -26,6 +27,11 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 ### Steuerung, Maus-Sperre & Mines-Trash
 - **Maus-Sperre (`mouseLockFeatureEnabled`)**: Standardmäßig `true`. Aktiviert die belegbare Maus-Sperre (Release durch `ESC`, Menü-Öffnung oder erneuten Hotkey).
 - **Mines-Trash Automatik (`minesAutoTrashEnabled`)**: Standardmäßig `true`. Verschiebt in erkannten serverseitigen Trash-/Mülleimer-Menüs automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff`.
+
+### Automatisches Miner-Makro (`Miner Macro`)
+- **Feldgröße (`minerFieldWidth` / `minerFieldLength` / `minerCellSize`)**: Standard `45 × 45` in `3×3`-Bereichen (`225` Teilbereiche pro Ebene).
+- **Startposition & Ausrichtung (`minerOriginX/Y/Z`, `minerOrientation`)**: Direkt im Menü per „Hier setzen“ bzw. `/vs miner setorigin` übernehmbar.
+- **Ebenenwechsel & Sicherheit (`minerAutoDescend`, `minerMaxLayers`, `minerAutoPauseOnProblem`)**: Standardmäßig mit sicherer Bodenprüfung, Max. 10 Ebenen (`0 = ∞`), Stillstand-Timeout (`120` Ticks) und Not-Aus-Hotkey.
 
 ## Economy & Profit — Verifikationsablauf auf Veylor
 

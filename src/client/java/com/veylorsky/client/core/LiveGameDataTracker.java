@@ -4,6 +4,7 @@ import com.veylorsky.VeylorSkyMod;
 import com.veylorsky.client.economy.ItemVariantHelper;
 import com.veylorsky.client.mixin.BossHealthOverlayAccessor;
 import com.veylorsky.client.mixin.PlayerTabOverlayAccessor;
+import com.veylorsky.client.miner.MinerMacroController;
 import com.veylorsky.client.qol.HomePetAutoEquipManager;
 import com.veylorsky.client.qol.MouseLockManager;
 import com.veylorsky.config.ConfigManager;
@@ -176,6 +177,7 @@ public final class LiveGameDataTracker {
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
+		MinerMacroController.getInstance().onClientTick(mc);
 		HomePetAutoEquipManager.getInstance().onClientTick(mc, petScanner);
 		tickCounter++;
 		if (scoreboardDirty || tickCounter % 5 == 0) {
@@ -274,6 +276,7 @@ public final class LiveGameDataTracker {
 		lastActionBarRaw = "";
 		lastActionBarRawMs = 0L;
 		petScanner.reset();
+		MinerMacroController.getInstance().onDisconnect();
 		HomePetAutoEquipManager.getInstance().reset();
 		MouseLockManager.getInstance().unlock(Minecraft.getInstance(), true);
 		PetTracker.getInstance().clear();

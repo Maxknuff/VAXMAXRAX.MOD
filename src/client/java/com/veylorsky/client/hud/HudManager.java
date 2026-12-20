@@ -27,7 +27,8 @@ public final class HudManager {
 		new TopStatusWidget(),
 		new DungeonBossWidget(),
 		new EconomyProfitWidget(),
-		new SlayerQuestWidget()
+		new SlayerQuestWidget(),
+		new MinerMacroHudWidget()
 	);
 
 	public static HudManager getInstance() {

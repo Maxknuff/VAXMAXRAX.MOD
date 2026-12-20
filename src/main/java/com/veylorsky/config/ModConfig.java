@@ -46,12 +46,29 @@ public final class ModConfig {
 	public boolean recordDungeonHistory = true;
 	public boolean hotbarTrackingEnabled = true;
 
-	// Mines, Trash & Automatisierung
+	// Mines, Trash, Miner-Makro & Automatisierung
 	public boolean minesAutoDepositEnabled = true;
 	public boolean minesAutoTrashEnabled = true;
 	public boolean mouseLockFeatureEnabled = true;
 	public boolean autoEquipEnderdragonOnHome = true;
 	public String homeAutoEquipPetName = "Enderdrache";
+
+	// Automatisches Miner-Makro (Standard: Veylor 45x45 Feld in 3x3 Bereichen)
+	public boolean minerMacroEnabled = true;
+	public int minerFieldWidth = 45;
+	public int minerFieldLength = 45;
+	public int minerCellSize = 3;
+	public boolean minerStartSet = false;
+	public int minerOriginX = 0;
+	public int minerOriginY = 0;
+	public int minerOriginZ = 0;
+	public String minerOrientation = "EAST";
+	public int minerStepDelayTicks = 2;
+	public int minerMineTimeoutTicks = 120;
+	public boolean minerAutoDescend = true;
+	public int minerMaxLayers = 10; // 0 = unbegrenzt
+	public boolean minerAutoPauseOnProblem = true;
+	public double minerSafeBoundsMargin = 2.0;
 
 	// Skills, Insel, Pets & Slayer/Quests
 	public boolean skillTrackerEnabled = true;
@@ -92,6 +109,7 @@ public final class ModConfig {
 		map.put("dungeon_boss", new HudWidgetConfig(true, 0.36, 0.145, 1.0));
 		map.put("economy_profit", new HudWidgetConfig(true, 0.76, 0.025, 1.0));
 		map.put("slayer_quests", new HudWidgetConfig(true, 0.76, 0.165, 1.0));
+		map.put("miner_macro", new HudWidgetConfig(true, 0.76, 0.285, 1.0));
 		return map;
 	}
 
@@ -127,5 +145,24 @@ public final class ModConfig {
 		if (homeAutoEquipPetName == null || homeAutoEquipPetName.isBlank()) {
 			homeAutoEquipPetName = "Enderdrache";
 		}
+		minerCellSize = Math.max(1, Math.min(9, minerCellSize));
+		if (minerCellSize % 2 == 0) {
+			minerCellSize = Math.max(1, minerCellSize - 1);
+		}
+		minerFieldWidth = Math.max(minerCellSize, Math.min(99, minerFieldWidth));
+		minerFieldLength = Math.max(minerCellSize, Math.min(99, minerFieldLength));
+		if (minerFieldWidth % minerCellSize != 0) {
+			minerFieldWidth = Math.max(minerCellSize, (minerFieldWidth / minerCellSize) * minerCellSize);
+		}
+		if (minerFieldLength % minerCellSize != 0) {
+			minerFieldLength = Math.max(minerCellSize, (minerFieldLength / minerCellSize) * minerCellSize);
+		}
+		if (minerOrientation == null || minerOrientation.isBlank()) {
+			minerOrientation = "EAST";
+		}
+		minerStepDelayTicks = Math.max(0, Math.min(20, minerStepDelayTicks));
+		minerMineTimeoutTicks = Math.max(40, Math.min(600, minerMineTimeoutTicks));
+		minerMaxLayers = Math.max(0, Math.min(128, minerMaxLayers));
+		minerSafeBoundsMargin = Math.max(0.5, Math.min(8.0, minerSafeBoundsMargin));
 	}
 }

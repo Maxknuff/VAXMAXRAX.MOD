@@ -7,5 +7,7 @@
   "key.veylorsky.lock_item": "Item-Schutz",
   "key.veylorsky.mouse_lock": "Maus sperren / freigeben",
   "key.veylorsky.start_session": "Session starten",
-  "key.veylorsky.stop_session": "Session beenden"
+  "key.veylorsky.stop_session": "Session beenden",
+  "key.veylorsky.miner_toggle": "Miner-Makro starten / pausieren",
+  "key.veylorsky.miner_emergency_stop": "Miner-Makro Not-Aus"
 }

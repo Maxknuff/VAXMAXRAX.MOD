@@ -54,6 +54,7 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Run-Historie:** Speichert abgeschlossene Runs mit Dauer, Kills, Toden und Bossname lokal in `config/veylorsky/dungeon_history.json`.
 
 ### Quality of Life & Modernes UI
+- **Automatisches Miner-Makro (`Miner Macro`):** Konfigurierbares Spiral-Makro für den speziellen Veylor-Miner-Bereich (Standard: **45×45-Feld in 3×3-Bereichen = 225 Teilbereiche**). Läuft von außen nach innen ohne Lücken/Duplikate, wechselt nach sicherer Bodenprüfung kontrolliert eine Ebene tiefer, nutzt ausschließlich reguläre Minecraft-Eingaben, pausiert automatisch bei Fehlern/Lag/Eingriffen (inkl. Not-Aus) und speichert den Fortschritt lokal (`miner_progress.json`).
 - **Mines-Trash Automatik:** Erkennt gezielt geöffnete serverseitige Trash-/Mülleimer-Menüs und verschiebt ausschließlich `Cobblestone`, `Deepslate` und `Tuff` (statt in die Mines-Truhe), ohne Items fallenzulassen oder fremde Container anzufassen.
 - **Item-Schutz (Slot Lock):** Schützt wichtige Ausrüstung per Taste `L` vor versehentlichem Wegwerfen (`Q` / `Ctrl+Q`) oder Verschieben/Verkaufen in fremde Menüs.
 - **Inventar-Suchleiste & Highlighting:** Live-Suchfeld in Truhen, Basar, AH und Inventaren mit cyan-türkiser Hervorhebung passender Slots.
@@ -78,7 +79,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 1. Installiere **Minecraft 26.3** mit dem **Fabric Loader (`>= 0.20.1`)**.
 2. Lade die passende **Fabric API (`0.169.4+26.3` oder neuer)** in deinen `mods/`-Ordner.
-3. Lege die Datei `veylor-skyblock-mod-1.0.3.jar` in deinen `.minecraft/mods/`-Ordner.
+3. Lege die Datei `veylor-skyblock-mod-1.0.4.jar` in deinen `.minecraft/mods/`-Ordner.
 4. Starte Minecraft über das Fabric-Profil (Java 25 erforderlich).
 
 ---
@@ -96,6 +97,7 @@ Alle Mod-Tastenbelegungen starten bewusst **unbelegt (`Unbound`)**, um Konflikte
 - **Item-Schutz**
 - **Maus sperren / freigeben** (`Mouse Lock`, jederzeit über `ESC` aufhebbar)
 - **Session starten** / **Session beenden** (alternativ `/vs session start|stop`)
+- **Miner-Makro starten / pausieren** / **Miner-Makro Not-Aus** (alternativ `/vs miner ...`)
 
 ### Client-Befehle
 
@@ -106,6 +108,7 @@ Alle Mod-Tastenbelegungen starten bewusst **unbelegt (`Unbound`)**, um Konflikte
 - `/vs session start` / `/vs session stop` — Startet oder beendet eine sekundengenaue Tracking-Session
 - `/vs island [ziellevel]` — Zeigt den aktuellen Island-Level-Fortschritt und benötigte Diamantblöcke
 - `/vs pet` — Sucht manuell nach deinem aktiven Pet und zeigt es im Chat an
+- `/vs miner start|pause|resume|stop|setorigin|status|reset` — Steuert das 45×45-Miner-Makro direkt per Befehl
 - `/vs debug scoreboard` — Zeigt die live empfangenen Scoreboard-Zeilen, Quelle, Objective-Namen und Coin-Erkennungsgrund im Chat & Log
 - `/vs backup` — Erstellt sofort ein Konfigurations-Backup
 - `/vs dungeon start` / `/vs dungeon stop` — Startet oder beendet den lokalen Dungeon-Timer manuell
@@ -143,7 +146,7 @@ Voraussetzung: **JDK 25**.
 ```
 
 Die fertige Mod-JAR liegt anschließend unter:
-`build/libs/veylor-skyblock-mod-1.0.3.jar`
+`build/libs/veylor-skyblock-mod-1.0.4.jar`
 
 Tests ausführen:
 

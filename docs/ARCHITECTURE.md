@@ -43,6 +43,7 @@ Die Mod ist strikt modular und nach Fabric Split-Environment-Source-Sets aufgeba
 - `MinesAutoDepositManager` + `MinesDepositRules`: Erkennt eindeutig verifizierte serverseitige Trash-/Mülleimer-Menüs und verschiebt dort gedrosselt per `QUICK_MOVE` ausschließlich ungeschützte Stacks von `Cobblestone`, `Deepslate` und `Tuff` (unter Beachtung von UI-Steuerbuttons und Kapazität).
 - `HomePetAutoEquipManager` + `ClientPacketListenerMixin`: Wartet nach `/home` auf abgeschlossenen Teleport + Ankunft und rüstet optional einmalig `/pet equip Enderdrache` aus.
 - `MouseLockManager` + `MouseHandlerMixin`: Optionale Kamera-/Maus-Sperre im Spiel mit automatischer Menü-Freigabe und `ESC`-Entsperrung.
+- `MinerFieldOrientation`, `MinerSpiralRoute`, `MinerMacroState` + `MinerMacroController` + `MinerMacroHudWidget`: Konfigurierbares Spiral-Makro für den 45×45-Miner-Bereich (3×3-Zellen, sicherer Ebenenwechsel, Fortschritt in `miner_progress.json`, ausschließlich reguläre Spielereingaben).
 - `InventoryOverlayManager`: Live-Suchleiste mit Slot-Highlighting, Container-Wertanzeige und Schnellbefehl-Pills auf `AbstractContainerScreen`.
 - `ChatEnhancer`: Zeitstempel, Duplikat-Komprimierung, Leerzeilen- und Werbefilter sowie getrennte Auswertung von Server-Systemnachrichten vs. Spieler-Chat.
 

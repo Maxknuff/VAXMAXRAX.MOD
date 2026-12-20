@@ -7,6 +7,7 @@ import com.veylorsky.client.core.LiveGameDataTracker;
 import com.veylorsky.client.core.VeylorServerDetector;
 import com.veylorsky.client.hud.HudManager;
 import com.veylorsky.client.hud.HudWidget;
+import com.veylorsky.client.miner.MinerMacroController;
 import com.veylorsky.config.ConfigManager;
 import com.veylorsky.config.HudWidgetConfig;
 import com.veylorsky.config.ModConfig;
@@ -14,6 +15,8 @@ import com.veylorsky.economy.FarmingSessionTracker;
 import com.veylorsky.economy.PriceCache;
 import com.veylorsky.economy.PriceEntry;
 import com.veylorsky.economy.ProfitTracker;
+import com.veylorsky.miner.MinerFieldOrientation;
+import com.veylorsky.miner.MinerMacroState;
 import com.veylorsky.parser.BossBarClassifier;
 import com.veylorsky.parser.ScoreboardParser;
 import com.veylorsky.skyblock.DungeonTracker;
@@ -64,6 +67,7 @@ public final class VeylorConfigScreen extends Screen {
 		DUNGEONS("Dungeons & Bosse", "Run-Timer, Boss-HP & Run-Historie"),
 		HUD("HUD & Design", "Widgets, Transparenz, Farben & HUD-Editor"),
 		INVENTORY("Inventar & Trash", "Tooltips, Mines-Trash, Suche & Item-Schutz"),
+		MINER_MACRO("Miner Macro", "45×45 Spirale, 3×3-Abbau & Ebenenwechsel"),
 		CONTROLS("Controls / Tasten", "Eigene Tastenbelegungen & Konflikte"),
 		CHAT("Chat & Shortcuts", "Chat-Filter, Duplikate & Schnellmenü"),
 		BACKUP("Backup & Reset", "Sicherung, Import/Export & Zurücksetzen");
@@ -137,8 +141,8 @@ public final class VeylorConfigScreen extends Screen {
 
 		int catCount = Category.values().length;
 		int availSideH = Math.max(120, hudBtnY - sideY - 6);
-		int catGap = availSideH >= catCount * 26 ? 3 : 2;
-		int catBtnH = Math.max(14, Math.min(24, (availSideH - (catCount - 1) * catGap) / catCount));
+		int catGap = availSideH >= catCount * 24 ? 3 : 2;
+		int catBtnH = Math.max(12, Math.min(22, (availSideH - (catCount - 1) * catGap) / catCount));
 
 		int closeBtnSize = 18;
 		int closeBtnX = wx + winW - closeBtnSize - 12;
@@ -361,6 +365,62 @@ public final class VeylorConfigScreen extends Screen {
 				rebuildSettings();
 			}));
 
+		// --- MINER MACRO (45×45 / 3×3 SPIRALE) ---
+		allSettings.add(toggle(Category.MINER_MACRO, "Miner-Makro aktiviert", "Schaltet das konfigurierbare 45×45-Spiral-Makro frei.",
+			() -> cfg.minerMacroEnabled, v -> cfg.minerMacroEnabled = v));
+		allSettings.add(action(Category.MINER_MACRO,
+			"Startposition festlegen",
+			cfg.minerStartSet
+				? "Gespeichert: " + cfg.minerOriginX + ", " + cfg.minerOriginY + ", " + cfg.minerOriginZ + " (" + MinerFieldOrientation.fromNameOrDefault(cfg.minerOrientation).displayName + ")"
+				: "Noch nicht gesetzt — stelle dich auf die Startecke der ersten Ebene.",
+			"Hier setzen", () -> {
+				MinerMacroController.getInstance().setStartPositionFromPlayer(minecraft);
+				rebuildSettings();
+				setNotice("Startposition & Richtung übernommen.");
+			}));
+		allSettings.add(cycle(Category.MINER_MACRO, "Ausrichtung des Feldes", "Bestimmt die Richtung ab der Startecke für die quadratische Spirale.",
+			() -> cfg.minerOrientation, v -> cfg.minerOrientation = v,
+			List.of("NORTH", "EAST", "SOUTH", "WEST"),
+			Map.of("NORTH", "Norden (-Z)", "EAST", "Osten (+X)", "SOUTH", "Süden (+Z)", "WEST", "Westen (-X)")));
+		allSettings.add(action(Category.MINER_MACRO, "Ausrichtung aus Blickrichtung", "Übernimmt die aktuelle Himmelsrichtung des Spielers.",
+			"Übernehmen", () -> {
+				MinerMacroController.getInstance().setOrientationFromPlayerLook(minecraft);
+				rebuildSettings();
+				setNotice("Feldausrichtung aktualisiert.");
+			}));
+		allSettings.add(slider(Category.MINER_MACRO, "Feldbreite (Blöcke)", "Standard für Veylor: 45 Blöcke (15 Bereiche bei 3×3).",
+			9, 99, 3, () -> cfg.minerFieldWidth, v -> cfg.minerFieldWidth = snapMultipleOfCell(v, cfg.minerCellSize),
+			v -> Math.round(v) + " Blöcke"));
+		allSettings.add(slider(Category.MINER_MACRO, "Feldlänge (Blöcke)", "Standard für Veylor: 45 Blöcke (15 Bereiche bei 3×3).",
+			9, 99, 3, () -> cfg.minerFieldLength, v -> cfg.minerFieldLength = snapMultipleOfCell(v, cfg.minerCellSize),
+			v -> Math.round(v) + " Blöcke"));
+		allSettings.add(cycle(Category.MINER_MACRO, "Abbaugröße pro Schritt", "Standard für Veylor: 3×3 Blöcke (225 Bereiche pro Ebene bei 45×45).",
+			() -> String.valueOf(cfg.minerCellSize), v -> {
+				cfg.minerCellSize = Integer.parseInt(v);
+				cfg.ensureDefaults();
+				rebuildSettings();
+			},
+			List.of("1", "3", "5"),
+			Map.of("1", "1×1", "3", "3×3", "5", "5×5")));
+		allSettings.add(slider(Category.MINER_MACRO, "Wartezeit zwischen Schritten (Ticks)", "Kurze Pause nach jedem abgeschlossenen Bereich für Server-Sync.",
+			0, 20, 1, () -> cfg.minerStepDelayTicks, v -> cfg.minerStepDelayTicks = (int) Math.round(v),
+			v -> Math.round(v) + " Ticks"));
+		allSettings.add(slider(Category.MINER_MACRO, "Stillstand-Timeout pro Bereich (Ticks)", "Pausiert automatisch, wenn kein Blockfortschritt stattfindet.",
+			40, 400, 20, () -> cfg.minerMineTimeoutTicks, v -> cfg.minerMineTimeoutTicks = (int) Math.round(v),
+			v -> Math.round(v / 20.0) + " Sek."));
+		allSettings.add(toggle(Category.MINER_MACRO, "Automatischer Ebenenwechsel", "Wechselt nach Abschluss aller Bereiche kontrolliert eine Ebene tiefer.",
+			() -> cfg.minerAutoDescend, v -> cfg.minerAutoDescend = v));
+		allSettings.add(slider(Category.MINER_MACRO, "Maximale Anzahl an Ebenen (0 = ∞)", "Stoppt nach dieser Anzahl vollständig abgebauter Ebenen.",
+			0, 64, 1, () -> cfg.minerMaxLayers, v -> cfg.minerMaxLayers = (int) Math.round(v),
+			v -> Math.round(v) <= 0 ? "Unbegrenzt" : Math.round(v) + " Ebenen"));
+		allSettings.add(toggle(Category.MINER_MACRO, "Automatisch pausieren bei Problemen", "Pausiert bei Lag, Teleport, Feldverlassen, Tod oder Stillstand.",
+			() -> cfg.minerAutoPauseOnProblem, v -> cfg.minerAutoPauseOnProblem = v));
+		allSettings.add(action(Category.MINER_MACRO, "Gespeicherten Fortschritt löschen", "Setzt Ebene, abgeschlossene Bereiche und gespeicherte Route zurück.",
+			"Zurücksetzen", () -> {
+				MinerMacroController.getInstance().resetProgress(minecraft);
+				setNotice("Miner-Fortschritt zurückgesetzt.");
+			}));
+
 		// --- CHAT & SHORTCUTS ---
 		allSettings.add(toggle(Category.CHAT, "Wiederholte Chat-Nachrichten bündeln", "Hängt [x2], [x3] an identische Systemmeldungen an.",
 			() -> cfg.chatCompactDuplicates, v -> cfg.chatCompactDuplicates = v));
@@ -550,6 +610,8 @@ public final class VeylorConfigScreen extends Screen {
 		} else {
 			if (activeCategory == Category.XP_SKILLS) {
 				curY = renderXpSkillsDashboard(g, m.bodyX(), curY, itemW, mouseX, mouseY);
+			} else if (activeCategory == Category.MINER_MACRO) {
+				curY = renderMinerMacroDashboard(g, m.bodyX(), curY, itemW, mouseX, mouseY);
 			}
 			for (SettingItem item : allSettings) {
 				if (item.category() != activeCategory) {
@@ -911,6 +973,86 @@ public final class VeylorConfigScreen extends Screen {
 		return y + cardH + 8;
 	}
 
+	private int renderMinerMacroDashboard(GuiGraphicsExtractor g, int x, int y, int w, int mouseX, int mouseY) {
+		MinerMacroController ctrl = MinerMacroController.getInstance();
+		MinerMacroState.MacroStatus st = ctrl.getStatus();
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+
+		int statusColor = st == MinerMacroState.MacroStatus.ACTIVE ? UiTheme.SUCCESS
+			: (st == MinerMacroState.MacroStatus.PAUSED ? UiTheme.WARNING
+			: (st == MinerMacroState.MacroStatus.STOPPED ? UiTheme.DANGER : UiTheme.primaryAccent()));
+
+		int cardH = 104;
+		UiRenderer.drawGlassCard(g, x, y, w, cardH, 6, UiTheme.PANEL_BG_CARD,
+			st == MinerMacroState.MacroStatus.ACTIVE ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
+		g.text(font, "Miner Macro", x + 10, y + 8, UiTheme.primaryAccent(), false);
+
+		String statusBadge = "Status: " + st.displayName;
+		g.text(font, statusBadge, x + w - 10 - font.width(statusBadge), y + 8, statusColor, false);
+
+		String maxLvlTxt = cfg.minerMaxLayers > 0 ? String.valueOf(cfg.minerMaxLayers) : "∞";
+		int done = ctrl.getCompletedCellsCount();
+		int total = ctrl.getTotalCellsPerLayer();
+		double pct = ctrl.getProgressPercent();
+		String pctStr = String.format(Locale.GERMANY, "%.1f %%", pct);
+
+		g.text(font, "Ebene: " + ctrl.getCurrentLayer() + " / " + maxLvlTxt
+			+ "   •   Bereiche abgeschlossen: " + done + " / " + total,
+			x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, "Fortschritt: " + pctStr
+			+ "   •   Nächste Position: " + font.plainSubstrByWidth(ctrl.getNextCellCoordsLabel(), w - 155),
+			x + 10, y + 34, UiTheme.GOLD, false);
+
+		UiRenderer.drawProgressBar(g, x + 10, y + 48, w - 20, 6,
+			(float) (pct / 100.0), 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
+
+		String infoLine = ctrl.getPhase().displayName + " • " + ctrl.getStatusMessage();
+		g.text(font, font.plainSubstrByWidth(infoLine, w - 20), x + 10, y + 59, UiTheme.TEXT_SECONDARY, false);
+
+		// 4 Steuer-Buttons: Starten | Pausieren | Fortsetzen | Beenden (Not-Aus)
+		int gap = 5;
+		int btnW = (w - 20 - gap * 3) / 4;
+		int btnY = y + 76;
+		int btnH = 18;
+
+		drawMinerActionBtn(g, mouseX, mouseY, x + 10, btnY, btnW, btnH, "Starten", 0xFF155E75, UiTheme.primaryAccent(), () -> {
+			ctrl.start(minecraft);
+			setNotice("Miner-Makro gestartet.");
+		});
+		drawMinerActionBtn(g, mouseX, mouseY, x + 10 + (btnW + gap), btnY, btnW, btnH, "Pausieren", 0xFF3F3017, UiTheme.WARNING, () -> {
+			ctrl.pause(minecraft, "Manuell pausiert");
+			setNotice("Miner-Makro pausiert.");
+		});
+		drawMinerActionBtn(g, mouseX, mouseY, x + 10 + (btnW + gap) * 2, btnY, btnW, btnH, "Fortsetzen", 0xFF134E4A, UiTheme.SUCCESS, () -> {
+			ctrl.resume(minecraft);
+			setNotice("Fortsetzen angefordert.");
+		});
+		drawMinerActionBtn(g, mouseX, mouseY, x + 10 + (btnW + gap) * 3, btnY, btnW, btnH, "Beenden", 0xFF4C1D24, UiTheme.DANGER, () -> {
+			ctrl.emergencyStop(minecraft, "Manuell beendet (Not-Aus)");
+			setNotice("Miner-Makro gestoppt.");
+		});
+
+		return y + cardH + 8;
+	}
+
+	private void drawMinerActionBtn(
+		GuiGraphicsExtractor g, int mouseX, int mouseY,
+		int bx, int by, int bw, int bh,
+		String label, int bgBase, int accent, Runnable action
+	) {
+		boolean hover = UiRenderer.isHovered(mouseX, mouseY, bx, by, bw, bh);
+		UiRenderer.drawGlassCard(g, bx, by, bw, bh, 4,
+			hover ? UiTheme.PANEL_BG_ELEVATED : bgBase, hover ? accent : UiTheme.BORDER_SUBTLE);
+		g.centeredText(font, font.plainSubstrByWidth(label, bw - 4), bx + bw / 2, by + 5, UiTheme.TEXT_PRIMARY);
+		dashboardClickRegions.add(new ClickRegion(bx, by, bw, bh, action));
+	}
+
+	private static int snapMultipleOfCell(double value, int cellSize) {
+		int cell = Math.max(1, cellSize);
+		int snapped = (int) Math.round(value / cell) * cell;
+		return Math.max(cell, Math.min(99, snapped));
+	}
+
 	private int renderPriceCacheBrowser(GuiGraphicsExtractor g, int x, int y, int w) {
 		List<PriceEntry> entries = PriceCache.getInstance().getAllSorted("");
 		g.text(font, "Erfasste reale Item-Preise (" + entries.size() + ")", x, y, UiTheme.primaryAccent(), false);
@@ -1126,7 +1268,7 @@ public final class VeylorConfigScreen extends Screen {
 			// 6. Scrollbarer Inhaltsbereich (Dashboard-Karten + alle Settings)
 			if (UiRenderer.isHovered(mx, my, m.bodyX(), m.listTop(), m.bodyW(), m.listH())) {
 				String query = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
-				if (query.isEmpty() && (activeCategory == Category.DASHBOARD || activeCategory == Category.XP_SKILLS)) {
+				if (query.isEmpty() && (activeCategory == Category.DASHBOARD || activeCategory == Category.XP_SKILLS || activeCategory == Category.MINER_MACRO)) {
 					for (ClickRegion region : dashboardClickRegions) {
 						if (UiRenderer.isHovered(mx, my, region.x(), region.y(), region.w(), region.h())) {
 							playClickSound();

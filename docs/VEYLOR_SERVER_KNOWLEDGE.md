@@ -125,3 +125,60 @@ Legende:
   `XP pro Stunde = erhaltene XP / tatsächlich vergangene Sekunden × 3600` (keine künstlichen Fix-Zeitkonstanten).
 - **[Bestätigt]** Inaktivitäts-Timeout für Sessions: **5 Minuten (`300 s`)** ohne neue XP beendet die Session automatisch; manuelles Starten und Beenden über das Mod-Menü setzen Zähler und Startzeit sauber zurück.
 - **[Bestätigt]** Alle Mod-Keybinds starten standardmäßig **unbelegt (`Unbound`)**, lassen sich im Mod-Menü unter **Controls / Tastaturbelegung** frei auf Tastatur- oder Maustasten (inkl. Konfliktprüfung & **Mouse Lock** mit Escape-Freigabe) konfigurieren.
+
+---
+
+## 9. Living Minions 3.0
+
+- **[Bestätigt]** Befehl: `/minions` öffnet die Minion-Übersicht.
+- **[Bestätigt]** 10 Minion-Typen: **Abbau**, **Farm**, **Holzfäller**, **Kampf**, **Angeln**, **Sammler**, **Slayer**, **Nether**, **End** und **Kristall**.
+- **[Bestätigt]** Aktive Minion-Slots: **5** am Start, durch Insel-Upgrades auf bis zu **15** erweiterbar.
+- **[Bestätigt]** Optimale Arbeitsfläche: **5×5 Blöcke**.
+- **[Bestätigt]** Upgrade-Stufen: **12 Stufen** pro Minion (`I` bis `XII`).
+- **[Bestätigt]** Arbeitszeit: ca. **30 Sekunden** auf Stufe `I`, ca. **12 Sekunden** auf Stufe `XII`.
+- **[Bestätigt]** Offline-Produktion: bis maximal **7 Tage**.
+- **[Bestätigt]** Lager: **9 bis 42 Stack-Slots**, erweiterbar durch Module.
+- **[Bestätigt]** Modulplätze: **2** pro Minion (u. a. **Kompakt-Modul**, **Super-Verdichter**, **Auto-Schmelzer**, **Lagererweiterung** und weitere).
+- **[Bestätigt]** Brennstoffe: verschiedene Brennstoffe mit unterschiedlichen Geschwindigkeitsboni.
+- **[Bestätigt]** Abholen der Produktion gewährt **Skill-XP** und **Sammlungsfortschritt**. Volle Lager müssen sicher behandelt werden, ohne Items zu verlieren.
+- **[Vermutung / Offen]** Vollständige Herstellungs-, Upgrade-, Modul- und Brennstoffpreise liegen noch nicht als vollständige Tabelle vor und werden bei Bekanntgabe hier ergänzt.
+- **Mögliche spätere Mod-Ideen (noch nicht implementiert):** Minion-Dashboard, 5×5-Effizienzprüfung, Upgrade-Rechner.
+
+---
+
+## 10. Netzwerk-Ränge, SkyBlock-Ränge und Prestige
+
+> **Wichtige Unterscheidung:** **Netzwerk-Rang**, **SkyBlock-Rang** und **Prestige** sind **drei völlig verschiedene Systeme** und dürfen von der Mod niemals miteinander verwechselt werden.
+
+- **[Bestätigt]** **Netzwerk-Ränge** (aufsteigend):
+  `Celestial` → `Stellaris` → `Aetheron` → `Luminar` → `Nebulox`
+- **[Bestätigt]** **SkyBlock-Rangleiter:**
+
+| SkyBlock-Rang | Insellevel | Prestige | Dublonen |
+|---|---:|---:|---:|
+| Himmelsgeboren | Start | – | – |
+| Wolkenläufer | 25 | – | 250.000 |
+| Windschmied | 50 | 1 | 2.500.000 |
+| Ätherweiser | 100 | 3 | 12.000.000 |
+| Sternenwächter | 200 | 5 | 50.000.000 |
+| Leerenherrscher | 300 | 8 | 200.000.000 |
+
+- **[Bestätigt]** **Prestige:**
+  - Maximal **10 Prestige-Stufen**.
+  - Die **Insel wird beim Prestige zurückgesetzt**.
+  - **Museum, Loadouts, Skills und Quests bleiben erhalten**.
+  - Dauerhafte Vorteile u. a. beim Verkaufen, Abbauen und Ernten.
+  - **Enderdrachen-Pet** wird ab **Prestige 1** freigeschaltet.
+  - **Loadout-Slots 7, 8 und 9** werden ab **Prestige 1, 3 und 5** freigeschaltet.
+- **Mögliche spätere Mod-Ideen (noch nicht implementiert):** Rang-Fortschrittsanzeige, Prestige-Übersicht.
+
+---
+
+## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau)
+
+- **[Bestätigt]** Feldabmessungen: quadratisches Feld mit **45 Blöcken Breite × 45 Blöcken Länge** (`2.025` Blöcke pro Ebene).
+- **[Bestätigt]** Abbaufläche pro Schritt: **3×3 Blöcke** → das Feld teilt sich in **15×15 = 225 Teilbereiche** pro Ebene auf.
+- **[Bestätigt]** Gewünschte Systematik: **quadratische Spirale** vom äußeren Rand (Ring `0`) nach innen, sodass jeder der 225 Teilbereiche genau einmal vollständig abgebaut wird, gefolgt von einem kontrollierten Ebenenwechsel nach unten (`Y - 1`).
+- **[Bestätigt]** Die Nutzung eines reguläre Eingaben nutzenden Mining-Makros ist laut Nutzer mit der Serverleitung abgesprochen und erlaubt; es dürfen ausschließlich normale Minecraft-Eingaben (keine manipulierten Pakete, keine Anti-Cheat-Umgehung) verwendet werden.
+- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und exaktes serverseitiges Verhalten beim 3×3-Abbau (z. B. Spitzhacken-Verzauberung vs. Server-Plugin): Das Makro zielt zuerst auf die Mitte eines 3×3-Bereichs (optimal für 3×3-Spitzhacken) und arbeitet anschließend eventuelle übriggebliebene Blöcke desselben 3×3-Bereichs nach, um Lücken durch Lag oder abweichende Servermechanik auszuschließen.
+- **[Vermutung / Offen]** Exakte Ebenen-Begrenzung / Boden unter der untersten Miner-Ebene: Vor jedem Ebenenwechsel prüft die Mod clientseitig auf sicheren, festen, nicht-flüssigen Untergrund unter `Y - 1` (bzw. `currentLayerY - 1`) und pausiert sofort, falls Luft/Void/Lava erkannt wird.

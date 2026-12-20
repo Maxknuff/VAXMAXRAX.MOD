@@ -11,7 +11,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.Locale;
 
 /**
- * Kompaktes HUD-Widget für den Live-Status des Miner-Makros (Ebene, Bereiche, Prozent).
+ * Kompaktes HUD-Widget für den Live-Status des Miner-Makros
+ * (Position X/Y/Z, Ebene, Runde, Bewegung, Bereiche, Prozent, nächste Aktion).
  */
 public final class MinerMacroHudWidget implements HudWidget {
 	@Override
@@ -26,12 +27,12 @@ public final class MinerMacroHudWidget implements HudWidget {
 
 	@Override
 	public int getBaseWidth() {
-		return 174;
+		return 192;
 	}
 
 	@Override
 	public int getBaseHeight() {
-		return 56;
+		return 78;
 	}
 
 	@Override
@@ -61,15 +62,26 @@ public final class MinerMacroHudWidget implements HudWidget {
 		double pct = ctrl.getProgressPercent();
 		String line1 = "Ebene " + ctrl.getCurrentLayer() + " • " + done + " / " + total;
 		String pctStr = String.format(Locale.GERMANY, "%.1f %%", pct);
-		g.text(font, line1, 8, 20, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, pctStr, getBaseWidth() - 8 - font.width(pctStr), 20, UiTheme.GOLD, false);
+		g.text(font, line1, 8, 19, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, pctStr, getBaseWidth() - 8 - font.width(pctStr), 19, UiTheme.GOLD, false);
 
-		UiRenderer.drawProgressBar(g, 8, 33, getBaseWidth() - 16, 5,
+		UiRenderer.drawProgressBar(g, 8, 31, getBaseWidth() - 16, 5,
 			(float) (pct / 100.0), 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
 
+		String moveLine = previewMode && status == MacroStatus.IDLE
+			? "Links-Spirale • Runde 1 / " + ctrl.getTotalRings()
+			: ("Runde " + ctrl.getCurrentRingNumber() + "/" + ctrl.getTotalRings()
+				+ " • " + ctrl.getCurrentMovementLabel() + " (" + ctrl.getCurrentHeadingLabel() + ")");
+		g.text(font, font.plainSubstrByWidth(moveLine, getBaseWidth() - 16), 8, 40, UiTheme.TEXT_SECONDARY, false);
+
 		String nextLine = previewMode && status == MacroStatus.IDLE
-			? "45×45 • 3×3 Spirale"
-			: ("Weiter: Bereich " + ctrl.getNextCellDisplayNumber());
-		g.text(font, font.plainSubstrByWidth(nextLine, getBaseWidth() - 16), 8, 43, UiTheme.TEXT_SECONDARY, false);
+			? "Aktion: 3×3-Abbau • ΔY=-" + ctrl.getLayerDropBlocks()
+			: ("Weiter: " + ctrl.getNextActionLabel() + " • " + ctrl.getNextCellCoordsLabel());
+		g.text(font, font.plainSubstrByWidth(nextLine, getBaseWidth() - 16), 8, 52, UiTheme.TEXT_SECONDARY, false);
+
+		String coordLine = previewMode && status == MacroStatus.IDLE
+			? ctrl.getFieldBoundsLabel()
+			: ctrl.getLiveCoordsLabel();
+		g.text(font, font.plainSubstrByWidth(coordLine, getBaseWidth() - 16), 8, 64, UiTheme.TEXT_MUTED, false);
 	}
 }

@@ -365,33 +365,42 @@ public final class VeylorConfigScreen extends Screen {
 				rebuildSettings();
 			}));
 
-		// --- MINER MACRO (45×45 / 3×3 SPIRALE) ---
-		allSettings.add(toggle(Category.MINER_MACRO, "Miner-Makro aktiviert", "Schaltet das konfigurierbare 45×45-Spiral-Makro frei.",
+		// --- MINER MACRO (45×45 / 3×3 LINKS-SPIRALE) ---
+		allSettings.add(toggle(Category.MINER_MACRO, "Miner-Makro aktiviert", "Schaltet das konfigurierbare 45×45-Links-Spiral-Makro frei.",
 			() -> cfg.minerMacroEnabled, v -> cfg.minerMacroEnabled = v));
+		allSettings.add(action(Category.MINER_MACRO,
+			"Veylor-Feld laden (1536–1580, 0–44)",
+			"Setzt X=1536..1580, Z=0..44, 45×45, 3×3, Links-Spirale (Start Süden +Z) und Y-3.",
+			"Preset laden", () -> {
+				MinerMacroController.getInstance().applyVeylorPresetFromPlayer(minecraft);
+				rebuildSettings();
+				setNotice("Veylor-Miner-Feld (1536–1580, 0–44) geladen.");
+			}));
 		allSettings.add(action(Category.MINER_MACRO,
 			"Startposition festlegen",
 			cfg.minerStartSet
-				? "Gespeichert: " + cfg.minerOriginX + ", " + cfg.minerOriginY + ", " + cfg.minerOriginZ + " (" + MinerFieldOrientation.fromNameOrDefault(cfg.minerOrientation).displayName + ")"
-				: "Noch nicht gesetzt — stelle dich auf die Startecke der ersten Ebene.",
+				? "Gespeichert: X=" + cfg.minerOriginX + ", Y=" + cfg.minerOriginY + ", Z=" + cfg.minerOriginZ
+					+ " (" + MinerFieldOrientation.fromNameOrDefault(cfg.minerOrientation).displayName + ")"
+				: "Noch nicht gesetzt — stelle dich auf die Startecke oder lade das Veylor-Preset.",
 			"Hier setzen", () -> {
 				MinerMacroController.getInstance().setStartPositionFromPlayer(minecraft);
 				rebuildSettings();
 				setNotice("Startposition & Richtung übernommen.");
 			}));
-		allSettings.add(cycle(Category.MINER_MACRO, "Ausrichtung des Feldes", "Bestimmt die Richtung ab der Startecke für die quadratische Spirale.",
+		allSettings.add(cycle(Category.MINER_MACRO, "Startrichtung (Links-Spirale)", "90°-Linksdrehungen: Süden (+Z) → Osten (+X) → Norden (-Z) → Westen (-X).",
 			() -> cfg.minerOrientation, v -> cfg.minerOrientation = v,
-			List.of("NORTH", "EAST", "SOUTH", "WEST"),
-			Map.of("NORTH", "Norden (-Z)", "EAST", "Osten (+X)", "SOUTH", "Süden (+Z)", "WEST", "Westen (-X)")));
+			List.of("SOUTH", "EAST", "NORTH", "WEST"),
+			Map.of("SOUTH", "Süden (+Z)", "EAST", "Osten (+X)", "NORTH", "Norden (-Z)", "WEST", "Westen (-X)")));
 		allSettings.add(action(Category.MINER_MACRO, "Ausrichtung aus Blickrichtung", "Übernimmt die aktuelle Himmelsrichtung des Spielers.",
 			"Übernehmen", () -> {
 				MinerMacroController.getInstance().setOrientationFromPlayerLook(minecraft);
 				rebuildSettings();
 				setNotice("Feldausrichtung aktualisiert.");
 			}));
-		allSettings.add(slider(Category.MINER_MACRO, "Feldbreite (Blöcke)", "Standard für Veylor: 45 Blöcke (15 Bereiche bei 3×3).",
+		allSettings.add(slider(Category.MINER_MACRO, "Feldbreite (Blöcke)", "Standard für Veylor: 45 Blöcke (X: 1536–1580 = 15 Bereiche).",
 			9, 99, 3, () -> cfg.minerFieldWidth, v -> cfg.minerFieldWidth = snapMultipleOfCell(v, cfg.minerCellSize),
 			v -> Math.round(v) + " Blöcke"));
-		allSettings.add(slider(Category.MINER_MACRO, "Feldlänge (Blöcke)", "Standard für Veylor: 45 Blöcke (15 Bereiche bei 3×3).",
+		allSettings.add(slider(Category.MINER_MACRO, "Feldlänge (Blöcke)", "Standard für Veylor: 45 Blöcke (Z: 0–44 = 15 Bereiche).",
 			9, 99, 3, () -> cfg.minerFieldLength, v -> cfg.minerFieldLength = snapMultipleOfCell(v, cfg.minerCellSize),
 			v -> Math.round(v) + " Blöcke"));
 		allSettings.add(cycle(Category.MINER_MACRO, "Abbaugröße pro Schritt", "Standard für Veylor: 3×3 Blöcke (225 Bereiche pro Ebene bei 45×45).",
@@ -402,6 +411,9 @@ public final class VeylorConfigScreen extends Screen {
 			},
 			List.of("1", "3", "5"),
 			Map.of("1", "1×1", "3", "3×3", "5", "5×5")));
+		allSettings.add(slider(Category.MINER_MACRO, "Ebenenschritt nach unten (Blöcke)", "Reduziert Y nach Abschluss aller Bereiche um diesen Wert (Standard: 3).",
+			1, 9, 1, () -> cfg.minerLayerDropBlocks, v -> cfg.minerLayerDropBlocks = (int) Math.round(v),
+			v -> "Y - " + Math.round(v)));
 		allSettings.add(slider(Category.MINER_MACRO, "Wartezeit zwischen Schritten (Ticks)", "Kurze Pause nach jedem abgeschlossenen Bereich für Server-Sync.",
 			0, 20, 1, () -> cfg.minerStepDelayTicks, v -> cfg.minerStepDelayTicks = (int) Math.round(v),
 			v -> Math.round(v) + " Ticks"));
@@ -982,10 +994,10 @@ public final class VeylorConfigScreen extends Screen {
 			: (st == MinerMacroState.MacroStatus.PAUSED ? UiTheme.WARNING
 			: (st == MinerMacroState.MacroStatus.STOPPED ? UiTheme.DANGER : UiTheme.primaryAccent()));
 
-		int cardH = 104;
+		int cardH = 128;
 		UiRenderer.drawGlassCard(g, x, y, w, cardH, 6, UiTheme.PANEL_BG_CARD,
 			st == MinerMacroState.MacroStatus.ACTIVE ? UiTheme.primaryAccent() : UiTheme.BORDER_SUBTLE);
-		g.text(font, "Miner Macro", x + 10, y + 8, UiTheme.primaryAccent(), false);
+		g.text(font, "Miner Macro — Links-Spirale (ΔY=-" + ctrl.getLayerDropBlocks() + ")", x + 10, y + 8, UiTheme.primaryAccent(), false);
 
 		String statusBadge = "Status: " + st.displayName;
 		g.text(font, statusBadge, x + w - 10 - font.width(statusBadge), y + 8, statusColor, false);
@@ -996,23 +1008,29 @@ public final class VeylorConfigScreen extends Screen {
 		double pct = ctrl.getProgressPercent();
 		String pctStr = String.format(Locale.GERMANY, "%.1f %%", pct);
 
+		g.text(font, font.plainSubstrByWidth("Position: " + ctrl.getLiveCoordsLabel() + "   •   Feld: " + ctrl.getFieldBoundsLabel(), w - 20),
+			x + 10, y + 22, UiTheme.TEXT_SECONDARY, false);
 		g.text(font, "Ebene: " + ctrl.getCurrentLayer() + " / " + maxLvlTxt
-			+ "   •   Bereiche abgeschlossen: " + done + " / " + total,
-			x + 10, y + 22, UiTheme.TEXT_PRIMARY, false);
-		g.text(font, "Fortschritt: " + pctStr
-			+ "   •   Nächste Position: " + font.plainSubstrByWidth(ctrl.getNextCellCoordsLabel(), w - 155),
-			x + 10, y + 34, UiTheme.GOLD, false);
+			+ "   •   Bereiche: " + done + " / " + total
+			+ "   •   Runde: " + ctrl.getCurrentRingNumber() + " / " + ctrl.getTotalRings(),
+			x + 10, y + 34, UiTheme.TEXT_PRIMARY, false);
+		g.text(font, font.plainSubstrByWidth("Fortschritt: " + pctStr
+			+ "   •   Bewegung: " + ctrl.getCurrentMovementLabel() + " (" + ctrl.getCurrentHeadingLabel() + ")"
+			+ "   •   Nächste Aktion: " + ctrl.getNextActionLabel(), w - 20),
+			x + 10, y + 46, UiTheme.GOLD, false);
 
-		UiRenderer.drawProgressBar(g, x + 10, y + 48, w - 20, 6,
+		UiRenderer.drawProgressBar(g, x + 10, y + 60, w - 20, 6,
 			(float) (pct / 100.0), 0xFF1A283B, UiTheme.secondaryAccent(), UiTheme.primaryAccent());
 
 		String infoLine = ctrl.getPhase().displayName + " • " + ctrl.getStatusMessage();
-		g.text(font, font.plainSubstrByWidth(infoLine, w - 20), x + 10, y + 59, UiTheme.TEXT_SECONDARY, false);
+		g.text(font, font.plainSubstrByWidth(infoLine, w - 20), x + 10, y + 72, UiTheme.TEXT_SECONDARY, false);
+		String nextLine = "Nächste Position: " + ctrl.getNextCellCoordsLabel();
+		g.text(font, font.plainSubstrByWidth(nextLine, w - 20), x + 10, y + 84, UiTheme.TEXT_MUTED, false);
 
 		// 4 Steuer-Buttons: Starten | Pausieren | Fortsetzen | Beenden (Not-Aus)
 		int gap = 5;
 		int btnW = (w - 20 - gap * 3) / 4;
-		int btnY = y + 76;
+		int btnY = y + 100;
 		int btnH = 18;
 
 		drawMinerActionBtn(g, mouseX, mouseY, x + 10, btnY, btnW, btnH, "Starten", 0xFF155E75, UiTheme.primaryAccent(), () -> {

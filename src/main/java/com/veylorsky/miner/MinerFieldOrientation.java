@@ -3,27 +3,57 @@ package com.veylorsky.miner;
 import java.util.Locale;
 
 /**
- * Ausrichtung des quadratischen Miner-Feldes ausgehend von der Startposition (Ecke col=0, row=0).
- * {@code forward} zeigt entlang steigender {@code row}-Werte, {@code right} entlang steigender {@code col}-Werte.
+ * Himmelsrichtungen und Richtungswechsel für das quadratische Miner-Feld (Minecraft XZ-Ebene:
+ * Osten = +X, Westen = -X, Süden = +Z, Norden = -Z).
+ *
+ * Von oben (+Y nach unten) betrachtet entspricht eine exakte 90°-Linksdrehung gegen den Uhrzeigersinn:
+ * {@code SOUTH (+Z) -> EAST (+X) -> NORTH (-Z) -> WEST (-X) -> SOUTH (+Z)}.
  */
 public enum MinerFieldOrientation {
-	NORTH("Norden (-Z)", 0, -1, 1, 0),
-	EAST("Osten (+X)", 1, 0, 0, 1),
-	SOUTH("Süden (+Z)", 0, 1, -1, 0),
-	WEST("Westen (-X)", -1, 0, 0, -1);
+	NORTH("Norden (-Z)", 0, -1, 1, 0, 180.0f),
+	EAST("Osten (+X)", 1, 0, 0, 1, -90.0f),
+	SOUTH("Süden (+Z)", 0, 1, -1, 0, 0.0f),
+	WEST("Westen (-X)", -1, 0, 0, -1, 90.0f);
 
 	public final String displayName;
 	public final int forwardX;
 	public final int forwardZ;
 	public final int rightX;
 	public final int rightZ;
+	public final float minecraftYaw;
 
-	MinerFieldOrientation(String displayName, int forwardX, int forwardZ, int rightX, int rightZ) {
+	MinerFieldOrientation(String displayName, int forwardX, int forwardZ, int rightX, int rightZ, float minecraftYaw) {
 		this.displayName = displayName;
 		this.forwardX = forwardX;
 		this.forwardZ = forwardZ;
 		this.rightX = rightX;
 		this.rightZ = rightZ;
+		this.minecraftYaw = minecraftYaw;
+	}
+
+	/**
+	 * Gibt die exakt um 90° nach links gedrehte Himmelsrichtung zurück.
+	 */
+	public MinerFieldOrientation turnLeft90() {
+		return switch (this) {
+			case SOUTH -> EAST;
+			case EAST -> NORTH;
+			case NORTH -> WEST;
+			case WEST -> SOUTH;
+		};
+	}
+
+	/**
+	 * Prüft per 2D-Kreuzprodukt in der Minecraft-XZ-Ebene, ob der Wechsel von {@code from}
+	 * zu {@code to} exakt eine 90°-Linksdrehung ist ({@code from.x * to.z - from.z * to.x == -1}).
+	 */
+	public static boolean isExactLeftTurn90(MinerFieldOrientation from, MinerFieldOrientation to) {
+		if (from == null || to == null) {
+			return false;
+		}
+		int dot = from.forwardX * to.forwardX + from.forwardZ * to.forwardZ;
+		int cross = from.forwardX * to.forwardZ - from.forwardZ * to.forwardX;
+		return dot == 0 && cross == -1;
 	}
 
 	/**
@@ -42,7 +72,7 @@ public enum MinerFieldOrientation {
 
 	public static MinerFieldOrientation fromNameOrDefault(String name) {
 		if (name == null || name.isBlank()) {
-			return EAST;
+			return SOUTH;
 		}
 		String upper = name.trim().toUpperCase(Locale.ROOT);
 		for (MinerFieldOrientation o : values()) {
@@ -50,7 +80,7 @@ public enum MinerFieldOrientation {
 				return o;
 			}
 		}
-		return EAST;
+		return SOUTH;
 	}
 
 	/**

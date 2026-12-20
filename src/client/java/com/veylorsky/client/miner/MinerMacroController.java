@@ -27,7 +27,8 @@ import java.util.List;
 
 /**
  * Kontrolliert das konfigurierbare automatische Miner-Makro für den Veylor-Miner-Bereich
- * (Standard: 45×45-Feld in 3×3-Abbauflächen = 15×15 = 225 Bereiche als quadratische Spirale).
+ * (Exakte Grenzen: X=1536..1580, Z=0..44, 45×45-Feld in 3×3-Abbauflächen = 15×15 = 225 Bereiche
+ * als deterministische Links-Spirale mit 90°-Linksdrehungen und Y-3-Ebenenwechsel).
  *
  * Grundsätze:
  * - Verwendet ausschließlich reguläre Minecraft-Spielereingaben (`KeyMapping.setDown` + Blickrichtung),
@@ -106,6 +107,28 @@ public final class MinerMacroController {
 
 	// --- Öffentliche Steuerung ---
 
+	public synchronized void applyVeylorPresetFromPlayer(Minecraft mc) {
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+		cfg.minerOriginX = MinerSpiralRoute.VEYLOR_MIN_X;
+		cfg.minerOriginZ = MinerSpiralRoute.VEYLOR_MIN_Z;
+		cfg.minerFieldWidth = MinerSpiralRoute.VEYLOR_FIELD_WIDTH;
+		cfg.minerFieldLength = MinerSpiralRoute.VEYLOR_FIELD_LENGTH;
+		cfg.minerCellSize = MinerSpiralRoute.VEYLOR_CELL_SIZE;
+		cfg.minerLayerDropBlocks = MinerSpiralRoute.VEYLOR_LAYER_DROP_BLOCKS;
+		cfg.minerOrientation = MinerSpiralRoute.VEYLOR_START_DIRECTION.name();
+		if (mc != null && mc.player != null) {
+			cfg.minerOriginY = mc.player.blockPosition().getY() - 1;
+		}
+		cfg.minerStartSet = true;
+		ConfigManager.getInstance().save();
+
+		sendFeedback(mc, "§b[VeylorSky Miner] §aVeylor-Feld geladen: §fX: "
+			+ MinerSpiralRoute.VEYLOR_MIN_X + "–" + MinerSpiralRoute.VEYLOR_MAX_X
+			+ ", Z: " + MinerSpiralRoute.VEYLOR_MIN_Z + "–" + MinerSpiralRoute.VEYLOR_MAX_Z
+			+ ", Y: " + cfg.minerOriginY
+			+ " §7(Links-Spirale, Start: " + MinerSpiralRoute.VEYLOR_START_DIRECTION.displayName + ", Y-" + cfg.minerLayerDropBlocks + ")");
+	}
+
 	public synchronized void setStartPositionFromPlayer(Minecraft mc) {
 		if (mc == null || mc.player == null) {
 			return;
@@ -162,18 +185,20 @@ public final class MinerMacroController {
 		}
 
 		MinerFieldOrientation orient = MinerFieldOrientation.fromNameOrDefault(cfg.minerOrientation);
-		currentRoute = MinerSpiralRoute.buildSpiral(
-			cfg.minerOriginX, cfg.minerOriginZ, orient,
-			cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize
+		currentRoute = MinerSpiralRoute.buildLeftSpiral(
+			cfg.minerOriginX, cfg.minerOriginZ,
+			cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize, orient
 		);
 		currentBounds = MinerSpiralRoute.computeFieldBounds(
-			cfg.minerOriginX, cfg.minerOriginZ, orient,
+			cfg.minerOriginX, cfg.minerOriginZ,
 			cfg.minerFieldWidth, cfg.minerFieldLength
 		);
 
 		if (!currentBounds.contains(mc.player.getX(), mc.player.getZ(), cfg.minerSafeBoundsMargin)) {
 			status = MacroStatus.PAUSED;
-			statusMessage = "Spieler steht außerhalb des konfigurierten Miner-Feldes";
+			statusMessage = "Spieler steht außerhalb des Miner-Feldes (X: "
+				+ currentBounds.minX() + "–" + currentBounds.maxX()
+				+ ", Z: " + currentBounds.minZ() + "–" + currentBounds.maxZ() + ")";
 			sendFeedback(mc, "§b[VeylorSky Miner] §c" + statusMessage);
 			return false;
 		}
@@ -186,9 +211,11 @@ public final class MinerMacroController {
 		progress.fieldWidth = cfg.minerFieldWidth;
 		progress.fieldLength = cfg.minerFieldLength;
 		progress.cellSize = cfg.minerCellSize;
+		progress.layerDropBlocks = cfg.minerLayerDropBlocks;
 		progress.currentLayer = 1;
 		progress.currentLayerY = cfg.minerOriginY;
 		progress.currentCellIndex = 0;
+		progress.currentRing = currentRoute.isEmpty() ? 0 : currentRoute.get(0).ring();
 		progress.totalCellsPerLayer = currentRoute.size();
 		progress.lastSafeX = mc.player.getX();
 		progress.lastSafeY = mc.player.getY();
@@ -201,9 +228,9 @@ public final class MinerMacroController {
 		resetRuntimeCounters(mc);
 		status = MacroStatus.ACTIVE;
 		phase = MacroPhase.MOVING_TO_CELL;
-		statusMessage = "Ebene 1 gestartet (0 / " + currentRoute.size() + ")";
+		statusMessage = "Ebene 1 gestartet (Links-Spirale, 0 / " + currentRoute.size() + ")";
 		sendFeedback(mc, "§b[VeylorSky Miner] §aGestartet: §f" + cfg.minerFieldWidth + "×" + cfg.minerFieldLength
-			+ " (" + currentRoute.size() + " Bereiche, " + orient.displayName + ")");
+			+ " (" + currentRoute.size() + " Bereiche, Start: " + orient.displayName + ", Y-" + cfg.minerLayerDropBlocks + ")");
 		return true;
 	}
 
@@ -243,12 +270,12 @@ public final class MinerMacroController {
 		}
 
 		MinerFieldOrientation orient = MinerFieldOrientation.fromNameOrDefault(progress.orientationName);
-		currentRoute = MinerSpiralRoute.buildSpiral(
-			progress.fieldOriginX, progress.fieldOriginZ, orient,
-			progress.fieldWidth, progress.fieldLength, progress.cellSize
+		currentRoute = MinerSpiralRoute.buildLeftSpiral(
+			progress.fieldOriginX, progress.fieldOriginZ,
+			progress.fieldWidth, progress.fieldLength, progress.cellSize, orient
 		);
 		currentBounds = MinerSpiralRoute.computeFieldBounds(
-			progress.fieldOriginX, progress.fieldOriginZ, orient,
+			progress.fieldOriginX, progress.fieldOriginZ,
 			progress.fieldWidth, progress.fieldLength
 		);
 
@@ -454,6 +481,7 @@ public final class MinerMacroController {
 		}
 
 		MinerCell cell = currentRoute.get(progress.currentCellIndex);
+		progress.currentRing = cell.ring();
 		int y = progress.currentLayerY;
 		BlockPos nextBlock = selectTargetBlockInCell(level, cell, y, player);
 		int remaining = countBreakableBlocksInCell(level, cell, y);
@@ -518,10 +546,28 @@ public final class MinerMacroController {
 			}
 		}
 
-		statusMessage = "Ebene " + progress.currentLayer + " • Bereich " + (cell.index() + 1) + " / " + currentRoute.size();
+		String turnInfo = cell.turnKind() == MinerSpiralRoute.TurnKind.TURN_LEFT_90
+			? "90° Links → " + cell.heading().displayName
+			: cell.turnKind().displayName + " (" + cell.heading().displayName + ")";
+		statusMessage = "Ebene " + progress.currentLayer + " • Bereich " + (cell.index() + 1) + " / " + currentRoute.size()
+			+ " • " + turnInfo;
 	}
 
 	private void handleLayerCompleted(Minecraft mc, LocalPlayer player, ModConfig cfg) {
+		// Verifiziere gegen den tatsächlichen Weltzustand, dass in keinem geladenen Bereich Restblöcke fehlen
+		if (mc != null && mc.level != null) {
+			int incompleteIdx = findFirstIncompleteLoadedCell(mc.level, progress.currentLayerY);
+			if (incompleteIdx >= 0) {
+				progress.completedCells.remove(incompleteIdx);
+				progress.currentCellIndex = incompleteIdx;
+				progress.currentRing = currentRoute.get(incompleteIdx).ring();
+				progressStore.save(progress);
+				phase = MacroPhase.MOVING_TO_CELL;
+				statusMessage = "Restblöcke in Bereich " + (incompleteIdx + 1) + " gefunden — arbeite nach";
+				return;
+			}
+		}
+
 		releaseAllKeys(mc);
 		if (!cfg.minerAutoDescend) {
 			status = MacroStatus.COMPLETED;
@@ -539,9 +585,10 @@ public final class MinerMacroController {
 			sendFeedback(mc, "§b[VeylorSky Miner] §a" + statusMessage);
 			return;
 		}
+		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
 		phase = MacroPhase.DESCENDING_LAYER;
 		verifyLayerTicks = 0;
-		statusMessage = "Ebene " + progress.currentLayer + " fertig — prüfe Ebenenwechsel...";
+		statusMessage = "Ebene " + progress.currentLayer + " fertig — wechsle " + dropBlocks + " Blöcke nach unten (Y-" + dropBlocks + ")...";
 		progressStore.save(progress);
 	}
 
@@ -549,19 +596,23 @@ public final class MinerMacroController {
 		setMacroKey(mc.options.keyAttack, false, KeySlot.ATTACK);
 		setMacroKey(mc.options.keyShift, true, KeySlot.SHIFT);
 
+		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
+		int targetLayerY = progress.currentLayerY - dropBlocks;
+		int landingFeetY = targetLayerY + 1;
+
 		// Sichere Landeposition prüfen (Fuß- und Kopfposition frei, fester nicht-flüssiger Boden darunter)
-		BlockPos landingFeet = BlockPos.containing(player.getX(), progress.currentLayerY, player.getZ());
+		BlockPos landingFeet = BlockPos.containing(player.getX(), landingFeetY, player.getZ());
 		BlockPos groundUnder = landingFeet.below();
 		if (!isSafeLandingColumn(level, landingFeet, groundUnder)) {
-			// Alternativ in Richtung Feldmitte suchen
+			// Alternativ erste Startzelle der nächsten Runde innerhalb der unveränderten X/Z-Grenzen prüfen
 			MinerCell firstNext = currentRoute.get(0);
-			BlockPos altFeet = new BlockPos(firstNext.centerX(), progress.currentLayerY, firstNext.centerZ());
+			BlockPos altFeet = new BlockPos(firstNext.centerX(), landingFeetY, firstNext.centerZ());
 			if (!isSafeLandingColumn(level, altFeet, altFeet.below())) {
-				pause(mc, "Kein sicherer Untergrund für Ebenenwechsel (Luft/Void/Flüssigkeit)");
+				pause(mc, "Ziel-Ebene Y=" + targetLayerY + " (Y-" + dropBlocks + ") nicht sicher erreichbar (blockiert/Void/Flüssigkeit)");
 				return;
 			}
-			// Sicher zur Landeposition gehen
-			moveSafelyToward(mc, player, level, altFeet.getX() + 0.5, altFeet.getZ() + 0.5, progress.currentLayerY);
+			// Sicher zur Landeposition gehen (X/Z bleiben strikt innerhalb der Feldgrenzen)
+			moveSafelyToward(mc, player, level, altFeet.getX() + 0.5, altFeet.getZ() + 0.5, targetLayerY);
 			return;
 		}
 
@@ -570,16 +621,14 @@ public final class MinerMacroController {
 		setMacroKey(mc.options.keyLeft, false, KeySlot.LEFT);
 		setMacroKey(mc.options.keyRight, false, KeySlot.RIGHT);
 
-		// Prüfen, ob Spieler kontrolliert auf der neuen Ebene steht
-		double targetFeetY = progress.currentLayerY;
-		if (Math.abs(player.getY() - targetFeetY) <= 0.65 && player.onGround()) {
+		// Prüfen, ob Spieler kontrolliert auf der neuen Ebene (Y - dropBlocks) steht
+		if (Math.abs(player.getY() - landingFeetY) <= 0.65 && player.onGround()) {
 			phase = MacroPhase.VERIFYING_LAYER;
 			verifyLayerTicks = Math.max(4, cfg.minerStepDelayTicks * 2);
-		} else if (player.getY() < targetFeetY - 1.5) {
-			pause(mc, "Unerwartetes Fallen beim Ebenenwechsel erkannt");
+		} else if (player.getY() < landingFeetY - 1.5) {
+			pause(mc, "Unerwartetes Fallen beim Ebenenwechsel (Y-" + dropBlocks + ") erkannt");
 		} else {
-			// Langsam und sicher mit Sneak auf die Kante der abgebauten Ebene absenken
-			statusMessage = "Senke sicher auf Ebene " + (progress.currentLayer + 1) + " ab...";
+			statusMessage = "Senke sicher um " + dropBlocks + " Blöcke auf Ebene " + (progress.currentLayer + 1) + " (Y=" + targetLayerY + ") ab...";
 		}
 	}
 
@@ -590,20 +639,32 @@ public final class MinerMacroController {
 			return;
 		}
 
+		int dropBlocks = Math.max(1, cfg.minerLayerDropBlocks);
+		int expectedLayerY = progress.currentLayerY - dropBlocks;
 		BlockPos feet = player.blockPosition();
 		if (!hasSolidSupport(level, feet.below())) {
-			pause(mc, "Kein sicherer Boden unter neuer Ebene");
+			pause(mc, "Kein sicherer Boden unter neuer Ebene (Y=" + expectedLayerY + ")");
+			return;
+		}
+		if (currentBounds != null && !currentBounds.contains(player.getX(), player.getZ(), cfg.minerSafeBoundsMargin)) {
+			pause(mc, "Spieler außerhalb der Miner-Feldgrenzen nach Ebenenwechsel");
 			return;
 		}
 
+		MinerFieldOrientation startOrient = MinerFieldOrientation.fromNameOrDefault(progress.orientationName);
 		progress.currentLayer++;
-		progress.currentLayerY--;
+		progress.currentLayerY = expectedLayerY;
+		progress.layerDropBlocks = dropBlocks;
 		progress.completedCells.clear();
 		progress.currentCellIndex = 0;
+		progress.currentRing = currentRoute.isEmpty() ? 0 : currentRoute.get(0).ring();
 		progress.lastSafeX = player.getX();
 		progress.lastSafeY = player.getY();
 		progress.lastSafeZ = player.getZ();
 		progressStore.save(progress);
+
+		// Blickrichtung kontrolliert auf die Startrichtung der neuen Links-Spirale ausrichten
+		smoothLookToward(player, startOrient.minecraftYaw, 0.0f);
 
 		lastCellTrackedIndex = -1;
 		lastCellRemainingBlocks = -1;
@@ -611,8 +672,22 @@ public final class MinerMacroController {
 		moveStuckTicks = 0;
 		phase = MacroPhase.MOVING_TO_CELL;
 		stepCooldownTicks = cfg.minerStepDelayTicks;
-		statusMessage = "Ebene " + progress.currentLayer + " gestartet (0 / " + currentRoute.size() + ")";
-		sendFeedback(mc, "§b[VeylorSky Miner] §aNeue Ebene §f" + progress.currentLayer + " §7(Y=" + progress.currentLayerY + ") gestartet.");
+		statusMessage = "Ebene " + progress.currentLayer + " gestartet (Y=" + progress.currentLayerY + ", Links-Spirale 0 / " + currentRoute.size() + ")";
+		sendFeedback(mc, "§b[VeylorSky Miner] §aNeue Ebene §f" + progress.currentLayer + " §7(Y=" + progress.currentLayerY
+			+ ", ΔY=-" + dropBlocks + ") gestartet.");
+	}
+
+	private int findFirstIncompleteLoadedCell(ClientLevel level, int y) {
+		for (int i = 0; i < currentRoute.size(); i++) {
+			MinerCell cell = currentRoute.get(i);
+			for (int[] xz : cell.blockCoordsXZ()) {
+				BlockPos pos = new BlockPos(xz[0], y, xz[1]);
+				if (level.isLoaded(pos) && isBreakableBlock(level, pos)) {
+					return i;
+				}
+			}
+		}
+		return -1;
 	}
 
 	private void markCellComplete(Minecraft mc, LocalPlayer player, int cellIndex, ModConfig cfg) {
@@ -920,6 +995,93 @@ public final class MinerMacroController {
 		}
 		MinerCell c = currentRoute.get(progress.currentCellIndex);
 		return "Bereich " + (c.index() + 1) + " (" + c.centerX() + ", " + c.centerZ() + ")";
+	}
+
+	public synchronized int getCurrentRingNumber() {
+		if (!currentRoute.isEmpty() && progress != null && progress.currentCellIndex < currentRoute.size()) {
+			return currentRoute.get(progress.currentCellIndex).ring() + 1;
+		}
+		if (progress != null) {
+			return progress.currentRing + 1;
+		}
+		return 1;
+	}
+
+	public synchronized int getTotalRings() {
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+		if (!MinerSpiralRoute.isValidConfiguration(cfg.minerFieldWidth, cfg.minerFieldLength, cfg.minerCellSize)) {
+			return 1;
+		}
+		int cols = cfg.minerFieldWidth / cfg.minerCellSize;
+		int rows = cfg.minerFieldLength / cfg.minerCellSize;
+		return Math.max(1, (Math.min(cols, rows) + 1) / 2);
+	}
+
+	public synchronized String getCurrentMovementLabel() {
+		if (phase == MacroPhase.DESCENDING_LAYER) {
+			return "Ebene -" + ConfigManager.getInstance().getConfig().minerLayerDropBlocks;
+		}
+		if (phase == MacroPhase.VERIFYING_LAYER) {
+			return "Ausrichten";
+		}
+		if (progress != null && !currentRoute.isEmpty() && progress.currentCellIndex < currentRoute.size()) {
+			MinerCell c = currentRoute.get(progress.currentCellIndex);
+			return c.turnKind().displayName;
+		}
+		return "Bereit";
+	}
+
+	public synchronized String getCurrentHeadingLabel() {
+		if (progress != null && !currentRoute.isEmpty() && progress.currentCellIndex < currentRoute.size()) {
+			return currentRoute.get(progress.currentCellIndex).heading().displayName;
+		}
+		return MinerFieldOrientation.fromNameOrDefault(ConfigManager.getInstance().getConfig().minerOrientation).displayName;
+	}
+
+	public synchronized String getNextActionLabel() {
+		return switch (phase) {
+			case MINING_CELL -> ConfigManager.getInstance().getConfig().minerCellSize + "×"
+				+ ConfigManager.getInstance().getConfig().minerCellSize + "-Abbau";
+			case MOVING_TO_CELL -> {
+				if (progress != null && !currentRoute.isEmpty() && progress.currentCellIndex < currentRoute.size()) {
+					MinerCell c = currentRoute.get(progress.currentCellIndex);
+					if (c.turnKind() == MinerSpiralRoute.TurnKind.TURN_LEFT_90) {
+						yield "90° Links";
+					}
+				}
+				yield "Ansteuern";
+			}
+			case DESCENDING_LAYER -> "Ebene -" + ConfigManager.getInstance().getConfig().minerLayerDropBlocks;
+			case VERIFYING_LAYER -> "Neue Ebene prüfen";
+			case IDLE -> status == MacroStatus.PAUSED ? "Pausiert" : "Wartet";
+		};
+	}
+
+	public synchronized String getLiveCoordsLabel() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && mc.player != null) {
+			return "X: " + mc.player.blockPosition().getX()
+				+ " | Y: " + mc.player.blockPosition().getY()
+				+ " | Z: " + mc.player.blockPosition().getZ();
+		}
+		if (progress != null) {
+			return "X: " + (int) Math.floor(progress.lastSafeX)
+				+ " | Y: " + (int) Math.floor(progress.lastSafeY)
+				+ " | Z: " + (int) Math.floor(progress.lastSafeZ);
+		}
+		return "X: – | Y: – | Z: –";
+	}
+
+	public synchronized String getFieldBoundsLabel() {
+		ModConfig cfg = ConfigManager.getInstance().getConfig();
+		FieldBounds b = MinerSpiralRoute.computeFieldBounds(
+			cfg.minerOriginX, cfg.minerOriginZ, cfg.minerFieldWidth, cfg.minerFieldLength
+		);
+		return "X: " + b.minX() + "–" + b.maxX() + " | Z: " + b.minZ() + "–" + b.maxZ();
+	}
+
+	public synchronized int getLayerDropBlocks() {
+		return Math.max(1, ConfigManager.getInstance().getConfig().minerLayerDropBlocks);
 	}
 
 	public synchronized boolean hasSavedProgress() {

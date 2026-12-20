@@ -148,6 +148,10 @@ public final class VeylorCommands {
 					MinerMacroController.getInstance().setStartPositionFromPlayer(Minecraft.getInstance());
 					return 1;
 				}))
+				.then(ClientCommands.literal("veylor").executes(ctx -> {
+					MinerMacroController.getInstance().applyVeylorPresetFromPlayer(Minecraft.getInstance());
+					return 1;
+				}))
 				.then(ClientCommands.literal("reset").executes(ctx -> {
 					MinerMacroController.getInstance().resetProgress(Minecraft.getInstance());
 					return 1;
@@ -155,10 +159,13 @@ public final class VeylorCommands {
 				.then(ClientCommands.literal("status").executes(ctx -> {
 					MinerMacroController ctrl = MinerMacroController.getInstance();
 					ctx.getSource().sendFeedback(Component.literal("§b[VeylorSky Miner] §fStatus: §e" + ctrl.getStatus().displayName
+						+ " §7| " + ctrl.getLiveCoordsLabel()
 						+ " §7| Ebene: §b" + ctrl.getCurrentLayer()
+						+ " §7| Runde: §b" + ctrl.getCurrentRingNumber() + "/" + ctrl.getTotalRings()
 						+ " §7| Bereiche: §a" + ctrl.getCompletedCellsCount() + " / " + ctrl.getTotalCellsPerLayer()
 						+ " §7(" + String.format(java.util.Locale.GERMANY, "%.1f %%", ctrl.getProgressPercent()) + ")"
-						+ " §7| " + ctrl.getStatusMessage()));
+						+ " §7| Bewegung: §f" + ctrl.getCurrentMovementLabel() + " (" + ctrl.getCurrentHeadingLabel() + ")"
+						+ " §7| Aktion: §e" + ctrl.getNextActionLabel()));
 					return 1;
 				})))
 			.then(ClientCommands.literal("dungeon")

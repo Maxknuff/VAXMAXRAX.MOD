@@ -51,13 +51,15 @@ public final class MinerMacroState {
 		public int fieldOriginX;
 		public int fieldOriginY;
 		public int fieldOriginZ;
-		public String orientationName = MinerFieldOrientation.EAST.name();
-		public int fieldWidth = 45;
-		public int fieldLength = 45;
-		public int cellSize = 3;
+		public String orientationName = MinerFieldOrientation.SOUTH.name();
+		public int fieldWidth = MinerSpiralRoute.VEYLOR_FIELD_WIDTH;
+		public int fieldLength = MinerSpiralRoute.VEYLOR_FIELD_LENGTH;
+		public int cellSize = MinerSpiralRoute.VEYLOR_CELL_SIZE;
+		public int layerDropBlocks = MinerSpiralRoute.VEYLOR_LAYER_DROP_BLOCKS;
 		public int currentLayer = 1;
 		public int currentLayerY = 0;
 		public int currentCellIndex = 0;
+		public int currentRing = 0;
 		public int totalCellsPerLayer = 225;
 		public Set<Integer> completedCells = new LinkedHashSet<>();
 		public double lastSafeX;
@@ -114,7 +116,10 @@ public final class MinerMacroState {
 				completedCells = new LinkedHashSet<>();
 			}
 			if (orientationName == null || orientationName.isBlank()) {
-				orientationName = MinerFieldOrientation.EAST.name();
+				orientationName = MinerFieldOrientation.SOUTH.name();
+			}
+			if (layerDropBlocks <= 0) {
+				layerDropBlocks = MinerSpiralRoute.VEYLOR_LAYER_DROP_BLOCKS;
 			}
 			if (dimensionId == null) {
 				dimensionId = "";

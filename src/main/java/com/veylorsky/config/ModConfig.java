@@ -53,16 +53,17 @@ public final class ModConfig {
 	public boolean autoEquipEnderdragonOnHome = true;
 	public String homeAutoEquipPetName = "Enderdrache";
 
-	// Automatisches Miner-Makro (Standard: Veylor 45x45 Feld in 3x3 Bereichen)
+	// Automatisches Miner-Makro (Standard: Veylor 45x45 Feld X=1536..1580, Z=0..44 in 3x3 Bereichen)
 	public boolean minerMacroEnabled = true;
 	public int minerFieldWidth = 45;
 	public int minerFieldLength = 45;
 	public int minerCellSize = 3;
+	public int minerLayerDropBlocks = 3;
 	public boolean minerStartSet = false;
-	public int minerOriginX = 0;
+	public int minerOriginX = 1536;
 	public int minerOriginY = 0;
 	public int minerOriginZ = 0;
-	public String minerOrientation = "EAST";
+	public String minerOrientation = "SOUTH";
 	public int minerStepDelayTicks = 2;
 	public int minerMineTimeoutTicks = 120;
 	public boolean minerAutoDescend = true;
@@ -158,8 +159,9 @@ public final class ModConfig {
 			minerFieldLength = Math.max(minerCellSize, (minerFieldLength / minerCellSize) * minerCellSize);
 		}
 		if (minerOrientation == null || minerOrientation.isBlank()) {
-			minerOrientation = "EAST";
+			minerOrientation = "SOUTH";
 		}
+		minerLayerDropBlocks = Math.max(1, Math.min(9, minerLayerDropBlocks));
 		minerStepDelayTicks = Math.max(0, Math.min(20, minerStepDelayTicks));
 		minerMineTimeoutTicks = Math.max(40, Math.min(600, minerMineTimeoutTicks));
 		minerMaxLayers = Math.max(0, Math.min(128, minerMaxLayers));

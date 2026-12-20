@@ -54,7 +54,7 @@ Die Mod vereint vertraute Quality-of-Life-, Wirtschaft-, HUD-, Tooltip-, Skill- 
 - **Run-Historie:** Speichert abgeschlossene Runs mit Dauer, Kills, Toden und Bossname lokal in `config/veylorsky/dungeon_history.json`.
 
 ### Quality of Life & Modernes UI
-- **Automatisches Miner-Makro (`Miner Macro`):** Konfigurierbares Spiral-Makro für den speziellen Veylor-Miner-Bereich (Standard: **45×45-Feld in 3×3-Bereichen = 225 Teilbereiche**). Läuft von außen nach innen ohne Lücken/Duplikate, wechselt nach sicherer Bodenprüfung kontrolliert eine Ebene tiefer, nutzt ausschließlich reguläre Minecraft-Eingaben, pausiert automatisch bei Fehlern/Lag/Eingriffen (inkl. Not-Aus) und speichert den Fortschritt lokal (`miner_progress.json`).
+- **Automatisches Miner-Makro (`Miner Macro`):** Deterministische **Links-Spirale** für das exakte Veylor-Miner-Feld (**X: `1536–1580`, Z: `0–44`**, `45×45` Blöcke in `3×3`-Bereichen = **`15×15 = 225` Teilbereiche**, `2.025` Blöcke). Startet an `(1536, 0)` Richtung Süden (`+Z`), dreht an jedem Bahnende exakt **90° nach links** (`S → O → N → W`), arbeitet alle 225 Bereiche lückenlos ab, wechselt kontrolliert **3 Blöcke nach unten (`Y - 3`)**, nutzt ausschließlich reguläre Minecraft-Eingaben, pausiert automatisch bei Fehlern/Lag/Eingriffen (inkl. Not-Aus) und speichert den Fortschritt lokal (`miner_progress.json`).
 - **Mines-Trash Automatik:** Erkennt gezielt geöffnete serverseitige Trash-/Mülleimer-Menüs und verschiebt ausschließlich `Cobblestone`, `Deepslate` und `Tuff` (statt in die Mines-Truhe), ohne Items fallenzulassen oder fremde Container anzufassen.
 - **Item-Schutz (Slot Lock):** Schützt wichtige Ausrüstung per Taste `L` vor versehentlichem Wegwerfen (`Q` / `Ctrl+Q`) oder Verschieben/Verkaufen in fremde Menüs.
 - **Inventar-Suchleiste & Highlighting:** Live-Suchfeld in Truhen, Basar, AH und Inventaren mit cyan-türkiser Hervorhebung passender Slots.
@@ -79,7 +79,7 @@ Da Veylor.NET derzeit keine öffentliche externe REST-API für Basar- oder SkyBl
 
 1. Installiere **Minecraft 26.3** mit dem **Fabric Loader (`>= 0.20.1`)**.
 2. Lade die passende **Fabric API (`0.169.4+26.3` oder neuer)** in deinen `mods/`-Ordner.
-3. Lege die Datei `veylor-skyblock-mod-1.0.4.jar` in deinen `.minecraft/mods/`-Ordner.
+3. Lege die Datei `veylor-skyblock-mod-1.0.5.jar` in deinen `.minecraft/mods/`-Ordner.
 4. Starte Minecraft über das Fabric-Profil (Java 25 erforderlich).
 
 ---

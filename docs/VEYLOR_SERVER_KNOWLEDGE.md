@@ -174,11 +174,22 @@ Legende:
 
 ---
 
-## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau)
+## 11. Spezieller Miner-Bereich (45×45, 3×3 Abbau, Links-Spirale)
 
-- **[Bestätigt]** Feldabmessungen: quadratisches Feld mit **45 Blöcken Breite × 45 Blöcken Länge** (`2.025` Blöcke pro Ebene).
-- **[Bestätigt]** Abbaufläche pro Schritt: **3×3 Blöcke** → das Feld teilt sich in **15×15 = 225 Teilbereiche** pro Ebene auf.
-- **[Bestätigt]** Gewünschte Systematik: **quadratische Spirale** vom äußeren Rand (Ring `0`) nach innen, sodass jeder der 225 Teilbereiche genau einmal vollständig abgebaut wird, gefolgt von einem kontrollierten Ebenenwechsel nach unten (`Y - 1`).
+- **[Bestätigt]** Exakte Feldgrenzen (jeweils inklusive):
+  - **X-Bereich:** `1536` bis `1580` (`45` Blöcke)
+  - **Z-Bereich:** `0` bis `44` (`45` Blöcke)
+  - **Erste Ecke:** `(1536, 0)` | **Gegenüberliegende Ecke:** `(1580, 44)`
+  - **Gesamtfläche pro Ebene:** `45 × 45 = 2.025` Blöcke
+- **[Bestätigt]** Exakte **3×3-Aufteilung** (`15 × 15 = 225` Teilbereiche pro Ebene, lückenlos und überschneidungsfrei):
+  - **X-Spuren:** `1536–1538`, `1539–1541`, `1542–1544`, …, `1578–1580` (symmetrische Mittelpunkte: `1537, 1540, …, 1579`)
+  - **Z-Spuren:** `0–2`, `3–5`, `6–8`, …, `42–44` (symmetrische Mittelpunkte: `1, 4, …, 43`)
+- **[Bestätigt]** Gewünschte Bewegungsroute: **deterministische Links-Spirale** (gegen den Uhrzeigersinn von oben betrachtet):
+  - Start an Ecke `(1536, 0)` mit Blickrichtung **Süden (`+Z`)**.
+  - Geradlinig entlang jeder Seite, an jedem Ende exakt **90° nach links drehen** (`Süden (+Z)` → `Osten (+X)` → `Norden (-Z)` → `Westen (-X)` → `Süden (+Z)`).
+  - Nach jeder äußeren Runde exakt eine vollständige 3-Block-Spur nach innen (Ringe `0` bis `7`, Ende im Zentrum `(1558, 22)`).
+  - Keine diagonalen Bewegungen, keine ausgelassenen Bereiche, keine Duplikate.
+- **[Bestätigt]** **Ebenenwechsel nach Abschluss aller 225 Bereiche:** Mining kontrolliert stoppen, **3 Blöcke nach unten** (`Y - 3`) wechseln bei unveränderten X-/Z-Grenzen, Position/Boden/Ausrichtung prüfen und dieselbe 45×45-Links-Spirale erneut starten.
 - **[Bestätigt]** Die Nutzung eines reguläre Eingaben nutzenden Mining-Makros ist laut Nutzer mit der Serverleitung abgesprochen und erlaubt; es dürfen ausschließlich normale Minecraft-Eingaben (keine manipulierten Pakete, keine Anti-Cheat-Umgehung) verwendet werden.
-- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und exaktes serverseitiges Verhalten beim 3×3-Abbau (z. B. Spitzhacken-Verzauberung vs. Server-Plugin): Das Makro zielt zuerst auf die Mitte eines 3×3-Bereichs (optimal für 3×3-Spitzhacken) und arbeitet anschließend eventuelle übriggebliebene Blöcke desselben 3×3-Bereichs nach, um Lücken durch Lag oder abweichende Servermechanik auszuschließen.
-- **[Vermutung / Offen]** Exakte Ebenen-Begrenzung / Boden unter der untersten Miner-Ebene: Vor jedem Ebenenwechsel prüft die Mod clientseitig auf sicheren, festen, nicht-flüssigen Untergrund unter `Y - 1` (bzw. `currentLayerY - 1`) und pausiert sofort, falls Luft/Void/Lava erkannt wird.
+- **[Vermutung / Offen]** Ob Veylors serverseitiges **3×3-Mining** exakt symmetrisch um den anvisierten Mittelpunkt (`1537, 1540, …` / `1, 4, …`) arbeitet oder eine richtungsabhängige Verschiebung nutzt, konnte ohne Live-Sitzung auf `veylor.net` noch nicht live verifiziert werden. Das Makro prüft deshalb jeden einzelnen Block einer 3×3-Zelle real und baut verbliebene Restblöcke derselben Zelle nach, ohne die Feldgrenzen `1536..1580` × `0..44` zu überschreiten (Bedrock-Schutz).
+- **[Vermutung / Offen]** Exakte Blockhärte, regenerierbare Erztypen und unterster Boden des Miner-Bereichs: Vor jedem Ebenenwechsel um `Y - 3` prüft die Mod clientseitig auf freie Kopf-/Fußräume und festen, nicht-flüssigen Untergrund unter der Ziel-Ebene und pausiert sofort bei Luft/Void/Lava oder blockierter Zielposition.

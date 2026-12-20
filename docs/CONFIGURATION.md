@@ -29,9 +29,9 @@ Alle Einstellungen werden automatisch im Verzeichnis `.minecraft/config/veylorsk
 - **Mines-Trash Automatik (`minesAutoTrashEnabled`)**: Standardmäßig `true`. Verschiebt in erkannten serverseitigen Trash-/Mülleimer-Menüs automatisch ausschließlich `Cobblestone`, `Deepslate` und `Tuff`.
 
 ### Automatisches Miner-Makro (`Miner Macro`)
-- **Feldgröße (`minerFieldWidth` / `minerFieldLength` / `minerCellSize`)**: Standard `45 × 45` in `3×3`-Bereichen (`225` Teilbereiche pro Ebene).
-- **Startposition & Ausrichtung (`minerOriginX/Y/Z`, `minerOrientation`)**: Direkt im Menü per „Hier setzen“ bzw. `/vs miner setorigin` übernehmbar.
-- **Ebenenwechsel & Sicherheit (`minerAutoDescend`, `minerMaxLayers`, `minerAutoPauseOnProblem`)**: Standardmäßig mit sicherer Bodenprüfung, Max. 10 Ebenen (`0 = ∞`), Stillstand-Timeout (`120` Ticks) und Not-Aus-Hotkey.
+- **Feldgröße (`minerFieldWidth` / `minerFieldLength` / `minerCellSize`)**: Standard `45 × 45` (`X: 1536..1580`, `Z: 0..44`, inklusive) in `3×3`-Bereichen (`225` Teilbereiche pro Ebene).
+- **Startrichtung & Links-Spirale (`minerOriginX/Y/Z`, `minerOrientation`)**: Standard `1536, 0`, Startrichtung `SOUTH (+Z)` mit exakten **90°-Linksdrehungen**; Preset direkt im Menü („Veylor-Feld laden“) bzw. per `/vs miner veylor` übernehmbar.
+- **Ebenenwechsel & Sicherheit (`minerLayerDropBlocks`, `minerAutoDescend`, `minerMaxLayers`, `minerAutoPauseOnProblem`)**: Standard **`Y - 3`** (`3` Blöcke tiefer bei unveränderten X-/Z-Grenzen), sichere Bodenprüfung, Max. 10 Ebenen (`0 = ∞`), Stillstand-Timeout (`120` Ticks) und Not-Aus-Hotkey.
 
 ## Economy & Profit — Verifikationsablauf auf Veylor
 

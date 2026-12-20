@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.5] - 2026-12-20
+
+### Behoben & Überarbeitet
+- **Miner-Makro — Exakte 45×45-Links-Spirale (`MinerSpiralRoute`, `MinerFieldOrientation`):**
+  - Exakte inklusive Veylor-Feldgrenzen hinterlegt: **`X: 1536..1580`** (`45` Blöcke) × **`Z: 0..44`** (`45` Blöcke) = `2.025` Blöcke pro Ebene.
+  - Exakte `3×3`-Aufteilung: `15×15 = 225` überschneidungsfreie Bereiche (`1536–1538`, …, `1578–1580` × `0–2`, …, `42–44`) mit symmetrischen Mittelpunkten (`1537, 1540, …, 1579` und `1, 4, …, 43`).
+  - Ersetzt die bisherige Rechts-Spirale durch eine mathematisch deterministische **Links-Spirale** gegen den Uhrzeigersinn (Start `(1536, 0)` Richtung Süden `+Z`, an jedem Bahnende exakt **90° nach links**: `Süd (+Z) → Ost (+X) → Nord (-Z) → West (-X)`), jede Runde exakt eine 3-Block-Spur weiter nach innen (Ringe `0..7`, Ende `(1558, 22)`).
+- **Ebenenwechsel um 3 Blöcke (`Y - 3`) & Restblock-Prüfung (`MinerMacroController`, `MinerMacroState`):**
+  - Prüft vor dem Ebenenwechsel alle geladenen Blöcke der aktuellen Ebene real nach (arbeitet ggf. Restblöcke erst nach).
+  - Senkt kontrolliert um **`Y - 3`** (konfigurierbar `1..9`, Standard `3`) bei unveränderten X-/Z-Grenzen ab, verifiziert sicheren festen Boden/Kopf-/Fußfreiheit und richtet sich auf die Startrichtung der nächsten Links-Spirale aus.
+- **Erweiterte Fortschrittsanzeige (`MinerMacroHudWidget`, `VeylorConfigScreen`, `/vs miner`):**
+  - Zeigt live **X/Y/Z-Position**, **Ebene**, **Spiralenrunde**, **Bewegungsrichtung (`Geradeaus` / `90° Links`)**, **Bereiche (`X / 225`)**, **Fortschritt in %**, **Nächste Aktion** und **Status**.
+  - Neues Preset **`Veylor-Feld laden (1536–1580, 0–44)`** im Menü sowie `/vs miner veylor` und Einstellung **`Ebenenschritt nach unten (Blöcke)`**.
+- **Wissensdatenbank & Mathematische Tests (`docs/VEYLOR_SERVER_KNOWLEDGE.md`, `MinerSpiralAndStateTest`):**
+  - Exakte Koordinaten, Links-Spirale, `Y - 3`-Wechsel und offener Live-Prüfpunkt zur 3×3-Symmetrie dokumentiert.
+  - Kreuzprodukt-Verifikation aller 28 exakten 90°-Linksdrehungen, Grenzen-/Mittelpunkt-Prüfung, alle 4 Startrichtungen, `Y - 3`-Persistenz und vollständige ASCII-Visualisierung des `15×15`-Rasters.
+
 ## [1.0.4] - 2026-12-20
 
 ### Hinzugefügt
